@@ -79,21 +79,17 @@ def extraer_anuncio(item: dict) -> dict:
 
 # --- Orquestación (con red) -------------------------------------------------
 
-def main() -> None:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--paginas", type=int, default=95, help="cuántas páginas bajar")
-    ap.add_argument("--salida", default="data", help="carpeta raíz de salida")
-    args = ap.parse_args()
-
+def ejecutar(paginas: int = 95, salida: str = "data") -> Path:
+    """Scrapea `paginas` y deja los CSV en disco. Devuelve la carpeta del día."""
     # Partición por fecha. Un CSV por página (para poder retomar si se corta).
-    carpeta = Path(args.salida) / "fincaraiz" / f"fecha={date.today().isoformat()}"
+    carpeta = Path(salida) / "fincaraiz" / f"fecha={date.today().isoformat()}"
     carpeta.mkdir(parents=True, exist_ok=True)
 
     with sync_playwright() as p:
         navegador = p.chromium.launch(headless=True)
         pagina = navegador.new_page(user_agent=USER_AGENT)
 
-        for n in range(1, args.paginas + 1):
+        for n in range(1, paginas + 1):
             destino = carpeta / f"pagina{n:03d}.csv"
             if destino.exists():
                 print(f"[{n:>3}] ya existe, salto")
@@ -117,6 +113,15 @@ def main() -> None:
         navegador.close()
 
     _combinar(carpeta)
+    return carpeta
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--paginas", type=int, default=95, help="cuántas páginas bajar")
+    ap.add_argument("--salida", default="data", help="carpeta raíz de salida")
+    args = ap.parse_args()
+    ejecutar(paginas=args.paginas, salida=args.salida)
 
 
 def _combinar(carpeta: Path) -> None:

@@ -7,3 +7,9 @@ __pycache__/
 
 .env
 data/
+
+# Terraform
+infra/.terraform/
+infra/*.tfstate
+infra/*.tfstate.*
+infra/.terraform.lock.hcl
