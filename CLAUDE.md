@@ -1,0 +1,266 @@
+# CLAUDE.md: PropTech — Plataforma de Analítica Inmobiliaria
+
+## Qué es este proyecto
+
+Proyecto de la materia SI4002 (Universidad EAFIT). Plataforma en AWS que recolecta automáticamente anuncios de vivienda (venta y arriendo) de portales inmobiliarios colombianos, los limpia, los deduplica entre portales, los modela en PostgreSQL (JSONB + esquema en estrella) y los expone en una web con indicadores de precio por m², evolución en el tiempo y comparación entre zonas, pensada para personas particulares (compradores y arrendatarios).
+
+- Equipo: Samuel Molina Echeverri (Arquitecto de Datos / Pipelines) y David Felipe Rios (Gobernanza y Calidad de Datos / DataOps).
+- Repositorio: https://github.com/Smuel24/PropTech (el profesor, `jurest82`, debe tener acceso de colaborador).
+- Estado: Sprint 1 entregado. Siguiente iteración: construir el pipeline completo descrito aquí.
+
+## Reglas del curso (no negociables)
+
+- **Todo corre en la nube.** Se programa y se despliega desde el PC, pero ninguna función, script de procesamiento ni scraping se ejecuta localmente. Toda la lógica vive en Lambdas desplegadas en AWS.
+- **Todo es infraestructura como código con Serverless Framework v4.** No se usa Terraform, ni AWS SAM, ni CDK. Cada recurso de AWS se define en un `serverless.yml` (que genera CloudFormation). Nada se crea a mano en la consola, salvo lo que CloudFormation no permite.
+- **Presupuesto**: cuenta nueva de AWS con el Free Plan basado en créditos (~$100 iniciales + $20 por cada actividad de onboarding, ~$200 en total; la cuenta se cierra a los 6 meses o al agotar créditos). Cada decisión debe minimizar costo. Ver "Costos y trampas a evitar".
+- **Proyecto de referencia del profesor**: `jurest82/Data-Engineering-Course` (rama `develop`). Es la plantilla de convenciones. Ante cualquier duda de estructura, nombres, IAM, capas, despliegue o estilo, copiar lo que hace ese repo en vez de inventar. Está clonado en `../Data-Engineering-Course/`: **ojo, el checkout local está en el tag `class-6th`, no en `develop`**. Leer los archivos de `develop` con `git show origin/develop:<ruta>` (o hacer `git checkout develop` allá) antes de copiar nada. Leer su `CLAUDE.md`, sus `README.md` y sus stacks antes de escribir código nuevo.
+
+### Lo que la referencia NO tiene (hay que construirlo, no "copiarlo")
+
+Verificado contra `origin/develop` el 2026-10-12. Estas piezas se mencionan en este documento pero no existen en el repo del profesor, así que se diseñan desde cero siguiendo su estilo:
+
+- `frontend/`. La referencia dice explícitamente que no tiene frontend.
+- Credenciales `ReadOnlyCredentials` / rol de solo lectura en RDS.
+- Parameter group de `pg_cron` (la referencia no tiene parameter group; no hay nada que quitar).
+- Tests con `pytest` + `moto` (la referencia solo tiene fixtures y scripts `.sh` de prueba manual).
+- CI en `.github/workflows/`.
+
+Lo que sí existe y se copia: devcontainers, `.envs/`, `architecture.js`, stacks `infrastructure/serverless/{storage,queue,secrets,rds,alerts}`, `backend/serverless/{layers,batch}`, `backend/src/common/postgres.py`, `backend/database/rds/` (yoyo), `pyproject.toml`.
+
+## Cómo trabajar en este repositorio
+
+- **Claude nunca ejecuta despliegues** (`serverless deploy`, `./deploy.sh`), `git push`, migraciones contra la base desplegada ni otros comandos que cambien estado en AWS. Escribe el código, da el comando exacto y deja que el desarrollador lo ejecute. Diagnósticos de solo lectura (`serverless print`, `serverless package`, `cfn-lint`) sí están permitidos.
+- **El objetivo es aprender**: ir paso a paso, un stack o una Lambda a la vez, explicar el porqué de cada decisión y esperar confirmación antes del siguiente paso. El profesor es un ejemplo, no una camisa de fuerza: se puede salir de su patrón si la decisión se justifica.
+- Igual que en el proyecto del profesor, cada subproyecto (`backend`, `infrastructure`, `frontend`) tiene su devcontainer, `docker-compose.yml`, `entrypoint.sh` y `.envs/` (`aws.env`, `sls.env`, `config.env`). Copiar esa configuración del repo de referencia.
+- Variables de entorno clave: `DEPLOY_APP=proptech`, `DEVELOPER` (usuario del correo sin dominio, evita colisiones de nombres en dev), `SERVERLESS_ACCESS_KEY` (licencia del CLI, sin `org:`/`app:` en los `serverless.yml`), credenciales AWS, `ALERTS_EMAIL`, `DEFAULT_VPC_ID`, `DEFAULT_VPC_SUBNET_IDS`.
+- Región: `us-east-1`. Runtime: `python3.13`. Arquitectura resuelta con `${file(../architecture.js):get}` como en la referencia.
+- Python formateado con `yapf` (+ `isort`), lint con `pylint` (configuración en `pyproject.toml`, copiar de la referencia). Tests con `pytest` + `moto` en `backend/tests/` (`npm test`; `pythonpath = ["."]` en `pyproject.toml`). Los handlers leen variables de entorno y crean clientes boto3 al importarse, por eso los tests los reimportan dentro de `mock_aws()` (`importar_handler` en `conftest.py`).
+- Los `handler.py` y las migraciones no llevan docstring (convención de la referencia).
+- Commits con Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`).
+
+## Estructura del monorepo
+
+```
+backend/
+  serverless/
+    architecture.js
+    layers/       # Scraping (requests), Postgresql (psycopg2-binary)
+    pipeline/     # ListingsFinder, PageScraper, ValidateAndClean, DedupeAndPersist
+    api/          # QueryAPI (API Gateway REST + Lambda)
+    profiling/    # (pendiente) Lambda de perfilamiento de calidad de datos
+  src/
+    common/       # compartido: http.py, pii.py, fechas.py, portales/, postgres.py...
+    listings_finder/
+    page_scraper/
+    validate_and_clean/
+    dedupe_and_persist/
+    query_api/
+    layers/<nombre>/requirements.txt
+  database/rds/
+    migrate.sh    # yoyo-migrations, igual al de la referencia
+    yoyo.ini
+    migrations/   # <timestamp>_<descripcion>.sql + .rollback.sql
+  tests/
+infrastructure/
+  serverless/
+    storage/      # bucket S3 de datos crudos
+    queue/        # colas SQS + DLQ del pipeline
+    rds/          # instancia PostgreSQL + secretos
+    alerts/       # SNS email + alarmas CloudWatch + AWS Budget
+frontend/           # (fase posterior) EC2 + nginx; src/ con index.html, style.css, app.js, api.js
+docs/               # diagramas de arquitectura
+```
+
+Los stacks se comunican solo por parámetros SSM (`${ssm:/proptech-<stack>/<Nombre>}`), nunca con `!Ref` entre stacks. Los roles IAM de las Lambdas viven en el `iam.yml` del stack de backend correspondiente (un rol por Lambda, mínimo privilegio), nunca en `infrastructure`.
+
+## Arquitectura
+
+```
+EventBridge (1 regla diaria por portal)
+  -> ListingsFinder (Lambda)            cuenta las páginas de cada búsqueda
+  -> SQS pages-to-scrape (+DLQ)         un mensaje por PÁGINA de resultados
+  -> PageScraper (Lambda)               baja la página, quita PII, guarda JSON
+  -> S3 raw/<portal>/<yyyy-mm-dd>/<operacion>-<tipo>-<ciudad>/pagina-NNN.json
+  -> ValidateAndClean (Lambda, evento S3 ObjectCreated, con DLQ de fallos)
+  -> SQS listings-to-persist (+DLQ)
+  -> DedupeAndPersist (Lambda)          dedup difusa + upsert
+  -> RDS PostgreSQL                     anuncios_raw (JSONB) + modelo estrella
+  -> QueryAPI (API Gateway + Lambda)    solo lectura
+  -> Web (EC2 con nginx; fase posterior)
+Transversal: CloudWatch alarmas sobre las DLQ -> SNS email; AWS Budget; Secrets Manager + SSM.
+```
+
+### Por qué está partido así
+
+El scraping completo de un portal puede tardar mucho más que el límite de 15 minutos de Lambda. Por eso se usa el mismo patrón del pipeline batch del profesor (`SplitAndEnqueue -> SQS -> ValidateAndPersist`): cada Lambda hace un trabajo pequeño y encola el resto. Ninguna ejecución individual dura más de unos segundos o pocos minutos. Además, el patrón del curso exige una cola con DLQ delante de cada Lambda que escribe, para no perder registros.
+
+**La cola lleva páginas, no anuncios** (decidido 2026-10-12): la página de resultados de FincaRaíz ya trae cada anuncio completo (precio, área, dirección, latitud/longitud, estrato, habitaciones). Bajar el detalle de cada anuncio serían ~20 veces más peticiones al portal, más riesgo de bloqueo y una Lambda más, sin datos nuevos. Un "detalle por anuncio" solo se agrega para un portal cuyos resultados no traigan los datos.
+
+### Componentes
+
+**1. ListingsFinder** (`backend/serverless/pipeline`) — ✅ construido
+- Disparador: un evento `schedule` de EventBridge por portal, escalonados una hora, con `input: { portal }`: FincaRaíz 07:00 UTC (2:00 a. m. Colombia), Ciencuadras 08:00, Metrocuadrado 09:00.
+- Pide las búsquedas al adaptador (`listar_busquedas(descargar)`). Si hay más de `MAX_BUSQUEDAS`, toma un bloque distinto cada día (rotación por fecha) para recorrerlas todas en varios días. Portal paginado: baja la página 1, lee el total y encola `min(total, MAX_PAGES)` páginas. Portal no paginado: encola 1 página sin descargar nada. Mensaje: `{portal, busqueda, pagina, fecha}`, con `send_message_batch` de 10 en 10.
+- La `fecha` (hora Colombia) se fija aquí y viaja en el mensaje: toda la corrida cae en la misma carpeta aunque se procese tras medianoche.
+- Si una búsqueda falla sigue con las demás y al final lanza error (métrica `Errors`). `maximumRetryAttempts: 0` para no re-encolar todo.
+- Timeout 300 s, pausa de 3 s tras cada descarga (incluidos los sitemaps de Ciencuadras).
+
+**2. PageScraper** — ✅ construido
+- Disparador: SQS `pages-to-scrape`, `batchSize: 1`, `maximumConcurrency: 2`.
+- **No usar `reservedConcurrency`**: en cuentas nuevas el límite de concurrencia de la cuenta suele ser 10 y AWS no permite reservar si quedan menos de 10 sin reservar.
+- Baja la página, extrae los anuncios, **quita la PII antes de guardar** (`owner`, `seller`, `socialMediaLinks`; celulares y correos ocultos en título/descripción) y guarda en S3 con llave determinística (reprocesar sobrescribe, no duplica). Pausa de 3 s tras cada petición.
+- Página sin `__NEXT_DATA__` (bloqueo o cambio del sitio) -> error -> reintentos -> DLQ. Página vacía (más allá del final) -> warning, no guarda nada.
+- Timeout 60 s.
+
+**3. ValidateAndClean**
+- Disparador: evento S3 `ObjectCreated` con prefijo `raw/` y sufijo `.json` (`existing: true`, como en la referencia). Configurar un destino `onFailure` (DLQ): una invocación asíncrona que falla 3 veces se pierde si no.
+- Cada objeto es una página con varios anuncios: procesa la lista `anuncios`.
+- Mapea el payload de cada portal a un esquema común (un adaptador por portal en `src/common/portales/`).
+- Normaliza ciudad y barrio contra un catálogo cerrado (lookup table). El perfilamiento encontró 11 variantes de texto para 7 ciudades reales.
+- Valida: precio > 0, área > 0 (hubo áreas negativas), tipo de inmueble y operación (venta/arriendo) en catálogo, precio/m² dentro de rangos razonables.
+- La PII ya llega quitada desde PageScraper; aquí no se vuelve a guardar nada del anunciante (Ley 1581 de 2012).
+- Genera `direccion_normalizada` (minúsculas, sin tildes, abreviaturas unificadas: "cl"/"calle", "cra"/"carrera", "#"/"no") y `precio_m2`.
+- Envía el registro limpio a `listings-to-persist`. Los registros inválidos se descartan con log estructurado (y opcionalmente se copian a `rejected/` en S3).
+
+**4. DedupeAndPersist**
+- Disparador: SQS `listings-to-persist`, `batchSize: 1`.
+- Deduplicación difusa entre portales: es el mismo inmueble si coinciden tipo y operación, están a menos de ~50 m (latitud/longitud: FincaRaíz y Ciencuadras las traen), el área está dentro de ±5% y coinciden las habitaciones. `similarity(direccion_normalizada, ...) > 0.8` con `pg_trgm` es señal extra o respaldo cuando no hay coordenadas (FincaRaíz a veces da "Contree las palmas, Túnel de Oriente" como dirección). **Metrocuadrado no trae coordenadas ni dirección**: para él solo hay barrio + área ±5% + precio + habitaciones (match más débil, calibrar).
+- Concurrencia: con 2 Lambdas a la vez, dos anuncios del mismo inmueble pueden crear dos `inmuebles`. Usar `pg_advisory_xact_lock` (p. ej. por barrio) durante la búsqueda del match.
+- Upsert idempotente por `(portal, listing_id)` en `anuncios_raw` con `first_seen`/`last_seen`, y vinculación al `inmueble_id` canónico. Reprocesar un mensaje nunca debe crear duplicados. Un mismo anuncio puede salir en dos búsquedas (la de Envigado trae anuncios de Medellín).
+- Actualiza el modelo estrella. **Grano del hecho: un snapshot por anuncio por día observado** (decidido 2026-10-12), para no perder la historia de precios y poder ver la evolución y cuándo desaparece un anuncio.
+- Credenciales: secreto de Secrets Manager por nombre (patrón `common/postgres.py` de la referencia).
+
+**5. QueryAPI** (`backend/serverless/api`)
+- API Gateway REST (eventos `http`, `cors: true`) + una Lambda, con el usuario de solo lectura de RDS.
+- Endpoints (todos GET, respuestas JSON):
+  - `/zonas/precio-m2?ciudad=&tipo=&operacion=`: precio/m² promedio y mediano por barrio, con número de anuncios.
+  - `/zonas/{barrio}/evolucion?operacion=&tipo=`: serie mensual de precio/m² del barrio.
+  - `/comparar?barrios=a,b,c&operacion=`: métricas lado a lado de varios barrios.
+  - `/anuncios?ciudad=&barrio=&tipo=&operacion=&precio_min=&precio_max=&page=`: listado paginado (sin PII).
+- Meta de rendimiento: < 500 ms por consulta (índices adecuados en el modelo estrella).
+- Publica su URL en SSM (`/proptech-backend-api/QueryApiUrl`) para que el frontend la inyecte.
+
+**6. Web** (`frontend/`) — fase posterior
+- **Decidido 2026-10-12: EC2 con nginx**, para aprender a desplegar y operar un servidor web. Solo sirve archivos estáticos; la lógica sigue en la API (Lambda), así no se rompe la regla del curso.
+- Alternativas evaluadas: S3 + CloudFront (~$0, sin mantenimiento) y Amplify Hosting. EC2 cuesta ~$7–12/mes (instancia pequeña + IP pública) y exige mantener SO, nginx y HTTPS (Let's Encrypt). La instancia se define en Serverless (`AWS::EC2::Instance` + UserData), no a mano.
+- La URL de la API se inyecta desde SSM en un `config.js` (`window.APP_CONFIG = { apiUrl }`).
+- HTML/CSS/JS sin framework. `api.js` envuelve los 4 endpoints. Vistas: mapa o tabla de precio/m² por barrio, gráfica de evolución, comparador de barrios y buscador de anuncios.
+
+**7. Registro de usuarios** — fase 2
+- Amazon Cognito (User Pool + Managed Login) en un stack `infrastructure/serverless/auth`. API Gateway valida el token (Cognito authorizer) solo en las rutas de usuario; las estadísticas siguen públicas.
+- Postgres guarda los datos de la app (favoritos, alertas) por el `sub` de Cognito; nunca contraseñas. Requiere política de privacidad (Ley 1581). Alertas por correo implican SES y otra Lambda diaria.
+
+## Fuentes de datos (portales)
+
+Prioridad 1 (mínimo exigido: 3 fuentes):
+
+- **FincaRaíz** (fincaraiz.com.co): el de mayor tráfico en Colombia. Ya existe lógica de extracción funcional (ver "Estado actual").
+- **Metrocuadrado** (metrocuadrado.com): segundo en tráfico; mucho traslape con FincaRaíz. ✅ Adaptador construido: solo los ~50–65 anuncios del HTML por búsqueda (20 búsquedas), sin paginar.
+- **Ciencuadras** (ciencuadras.com): tercero en tráfico; buena oferta de vivienda usada. ✅ Adaptador construido: URLs de búsqueda por barrio de su sitemap (~3.500 entre venta y arriendo en las 5 ciudades), 20 anuncios c/u.
+
+Opcional: Espacio Urbano (espaciourbano.com), clasificado fuerte en Medellín y el Valle de Aburrá.
+
+Descartados: Facebook Marketplace y grupos, y foros/comunidades (requieren login, sus términos prohíben scraping y los datos no traen precio ni área estructurados).
+
+Reglas de scraping:
+
+- Alcance inicial: Valle de Aburrá (Medellín, Envigado, Itagüí, Sabaneta, Bello). Ampliar después si sobra presupuesto.
+- Estos portales cargan los listados desde JSON (APIs internas o `__NEXT_DATA__` embebido). Consumir ese JSON en lugar de parsear HTML. No asumir endpoints: verificarlos en el sitio real (pestaña Network) antes de codificar.
+- **Por defecto `requests` + el JSON que trae el HTML.** FincaRaíz: `__NEXT_DATA__`, pagina con `/paginaN`. Ciencuadras: `<script id="result-state">` (Angular TransferState, comillas escapadas `&q;`); tiene WAF que bloquea peticiones sin User-Agent. Metrocuadrado: Next.js App Router, `"initialResults"` repartido en varios `self.__next_f.push`.
+- **Ciencuadras y Metrocuadrado no se pueden paginar desde el HTML** (verificado 2026-10-12: cambiar la URL siempre devuelve los mismos anuncios). Sus APIs de paginación exigen credenciales: Ciencuadras `POST api-backend.ciencuadras.com/prod/search-results/v1` responde 401 sin token de sesión; Metrocuadrado usa una `apiKey` incrustada en la página. **Decisión: no usar ninguna** (saltarse autenticación o usar llaves ajenas va contra sus términos). Por eso Ciencuadras recorre los barrios del sitemap y Metrocuadrado toma solo el primer bloque.
+- **Si un portal exige navegador**, solo ese adaptador se va a una Lambda con imagen de contenedor (ECR + Playwright). No construirlo hasta que haga falta.
+- **Si un portal bloquea las IPs de AWS**, no evadirlo (nada de proxies residenciales ni rotación de IPs): reemplazarlo (p. ej. Espacio Urbano) o pedir permiso, y documentarlo.
+- Revisar y documentar el `robots.txt` y los términos de cada portal (revisados 2026-10-12). FincaRaíz: `User-agent: *` solo bloquea admin/apps y búsquedas multi-ubicación (`/venta/*-y-*`, `/arriendo/*-y-*`); sin `Crawl-delay`. Ciencuadras: permite las búsquedas, prohíbe parámetros `?q=`, `?v=`, `?f=`, `?d=` y `/search/`. Metrocuadrado: permite `/<tipo>/<operacion>/<ciudad>/`, prohíbe `/detail/` y `/metrocuadrado-results/`. Términos de uso: pendiente leerlos.
+- Una corrida diaria por portal, pausas entre peticiones, User-Agent identificable, concurrencia máxima 2.
+- Cada portal es un módulo en `src/common/portales/` registrado en `PORTALES`. La interfaz está documentada en `portales/__init__.py`: `PAGINADO`, `listar_busquedas(descargar)`, `nombre_busqueda`, `url_pagina`, `total_paginas` (solo paginados), `extraer_anuncios` y `quitar_pii` (usa `common/pii.py`). `mapear_a_esquema_comun()` se agrega con ValidateAndClean. Agregar un portal no toca las Lambdas.
+- Los fixtures de tests son páginas reales recortadas con la PII reemplazada por datos falsos (el repo es público).
+- Topes (`custom.scraping` en `pipeline/serverless.yml`): `maxPages` (solo FincaRaíz; Medellín venta apartamentos tiene ~604 páginas) y `maxBusquedas` (por corrida y portal). Prueba: 2 y 10. Uso normal sugerido: 20 y 400 (Ciencuadras completa la vuelta de barrios en ~9 días).
+
+## Modelo de datos (RDS PostgreSQL)
+
+Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque dos motores no se justifican para este volumen. Migraciones con `yoyo-migrations`, igual que `backend/database/rds/` de la referencia (archivos `.sql` + `.rollback.sql`).
+
+Propuesta inicial (ajustar al implementar):
+
+- Extensiones: `CREATE EXTENSION IF NOT EXISTS pg_trgm;` (no requiere `shared_preload_libraries`).
+- `anuncios_raw`: `id`, `portal`, `listing_id`, `url`, `payload JSONB` (crudo del portal), `direccion_normalizada`, `area_m2`, `precio`, `scraped_at`, `inmueble_id` (FK al inmueble canónico). `UNIQUE (portal, listing_id)`. Índice GIN `gin_trgm_ops` sobre `direccion_normalizada`.
+- `inmuebles`: entidad canónica deduplicada (un inmueble puede tener varios anuncios en distintos portales).
+- Estrella:
+  - `hecho_publicaciones`: `inmueble_id`, `fecha_id`, `ubicacion_id`, `tipo_inmueble_id`, `operacion` (venta/arriendo), `portal`, `precio`, `area_m2`, `precio_m2`.
+  - `dim_ubicacion` (ciudad, barrio, estrato si está disponible), `dim_tiempo` (día, mes, trimestre, año), `dim_tipo_inmueble` (apartamento, casa, apartaestudio, etc.).
+- Índices compuestos para las consultas de la API (ubicación + tiempo + operación). Evaluar particionamiento por mes solo si el volumen lo justifica.
+- Roles: usuario maestro (pipeline) y usuario de solo lectura (QueryAPI), ambos en Secrets Manager. El maestro sigue el patrón de la referencia; el de solo lectura se crea con una migración + un secreto nuevo (no existe en la referencia).
+
+## Infraestructura (stacks de `infrastructure/`)
+
+- **storage** ✅: bucket `RawListingsBucket` con versionado (versiones viejas expiran a los 30 días), cifrado AES256 y bloqueo de acceso público. Prefijos: `raw/`, `rejected/`, `profiling/`. Publica nombre y ARN en SSM.
+- **queue**: `pages-to-scrape` ✅ (`VisibilityTimeout` 360, 6 veces el timeout de PageScraper) y `listings-to-persist` (pendiente, `VisibilityTimeout` 180), cada una con DLQ (retención 14 días, `maxReceiveCount: 3`). Publica URL, ARN y nombre de cada cola y DLQ en SSM.
+- **rds**: copiar `infrastructure/serverless/rds` de la referencia casi igual: `db.t4g.micro`, 20 GB gp2, Single-AZ, `PubliclyAccessible: true` en la VPC por defecto, `BackupRetentionPeriod: 1`, `DeletionPolicy: Delete`, secreto maestro generado por CloudFormation en Secrets Manager. Cambios: nombre de la base `proptech`, usuario maestro propio, y el secreto de solo lectura.
+- **alerts**: tópico SNS con suscripción de correo, alarmas de CloudWatch sobre ambas DLQ, y AWS Budget mensual con el umbral en el gasto real estimado (~$20; el de $1 de la referencia se dispararía siempre por RDS). Se despliega al final.
+
+## Costos y trampas a evitar
+
+- RDS es el gasto principal (~$12–15/mes). Todo lo demás (Lambda, SQS, SNS, EventBridge, SSM estándar, CloudWatch básico, S3 y CloudFront a este volumen) cuesta casi nada.
+- Lambdas fuera de la VPC y RDS público, como en la referencia. **Nunca meter Lambdas en una VPC que necesite salir a internet**, porque eso exige un NAT Gateway (~$32/mes).
+- La IP pública de RDS cuesta ~$3.6/mes. Es aceptable y es el patrón del curso.
+- Secrets Manager cuesta ~$0.40 por secreto al mes. Se usa igual que en la referencia.
+- La web en EC2 suma ~$7–12/mes (instancia + IP pública). Con RDS, el total ronda $25/mes: alcanza para los 6 meses, pero vigilar el Budget.
+- No usar Redshift, QuickSight, Glue ETL Jobs, Athena como capa principal, NAT Gateway, RDS Proxy, Multi-AZ ni Performance Insights.
+- Glue Data Catalog es opcional (catálogo y linaje); no sirve para monitorear costos, para eso está AWS Budgets.
+
+## Orden de despliegue
+
+1. `infrastructure/serverless/storage`
+2. `infrastructure/serverless/queue`
+3. `infrastructure/serverless/rds`
+4. Migraciones RDS: `backend/database/rds/migrate.sh` (las ejecuta el desarrollador)
+5. `backend/serverless/layers`
+6. `backend/serverless/pipeline`
+7. `backend/serverless/api`
+8. `frontend/` (EC2, fase posterior)
+9. `infrastructure/serverless/alerts` (al final, igual que en la referencia)
+
+El borrado se hace en orden inverso con `serverless remove`.
+
+## Estado actual del repo
+
+El código del Sprint 1 (commits `a078dca` y `08a203b`: `scrape.py` con Playwright corriendo local, `upload.py`, `pipeline.py`, `checks.py`, `infra/main.tf` con Terraform, stubs en `src/inmobiliaria/`) se eliminó el 2026-10-12 porque violaba las reglas del curso. Queda en el historial de git. Las reglas de `checks.py` (campos obligatorios, precio < 1 M sospechoso) y el mapeo de `extraer_anuncio` (commit `a078dca`) sirven como base para `ValidateAndClean`.
+
+Construido (2026-10-12), con tests (`npm test` en el contenedor de backend):
+
+- Devcontainers y `.envs/` de `backend` e `infrastructure` (copiados de la referencia, `DEPLOY_APP=proptech`). Los `.env` locales están en `.gitignore`.
+- `infrastructure/serverless/storage` y `infrastructure/serverless/queue` (solo `pages-to-scrape`).
+- `backend/serverless/layers` (capa `Scraping`: `requests`).
+- `backend/serverless/pipeline`: ListingsFinder + PageScraper con FincaRaíz, Ciencuadras y Metrocuadrado.
+- Pendiente: verificar desde una Lambda desplegada que FincaRaíz no bloquea las IPs de AWS (hasta ahora solo probado desde una IP de casa).
+
+Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Academy, ya vencidas) y `data/` (CSV del Sprint 1). Se pueden borrar.
+
+### Pendientes de Sprint 1 que siguen vigentes
+
+- Scripts de perfilamiento (`generador_dataset_inmuebles.py`, dataset sintético de 1.820 anuncios, 3 portales, semilla fija; `perfilamiento_inmuebles.py`, 5 dimensiones de calidad, DQS y EDA; resultados en `perfilamiento_resultados.json`). No están en este repo. Corrieron en local, lo que viola la regla del curso: convertirlos en una Lambda (`backend/serverless/profiling`) que lea de S3 o RDS y escriba resultados en `s3://.../profiling/`.
+- Resultados del perfilamiento (dataset sintético): completitud 91,7%, unicidad 80,2% (19,78% de anuncios repetidos entre portales), validez 90,2%, consistencia 63,6%, exactitud 98,7%; DQS global 87,1/100. Los retos principales son la deduplicación entre portales y la normalización de texto.
+
+## Backlog sugerido (en orden)
+
+1. ~~Montar el monorepo y los devcontainers copiando la referencia; quitar el código viejo.~~ ✅
+2. Stacks `storage` ✅, `queue` (falta `listings-to-persist`) y `rds`.
+3. Migraciones iniciales: `pg_trgm`, `anuncios_raw`, `inmuebles`, estrella, catálogos de ubicación y tipo, rol de solo lectura.
+4. Capas `Scraping` ✅ y `Postgresql`.
+5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. Desplegar y probar desde AWS. Luego ValidateAndClean y DedupeAndPersist.
+6. Tests con `pytest` + `moto` por Lambda (fixtures con payloads reales de cada portal).
+7. Stack `api` y la web.
+8. Stack `alerts`.
+9. Lambda de perfilamiento sobre datos reales; comparar el DQS real contra el sintético.
+10. Diagrama de arquitectura en `docs/` (con `diagrams`, como `docs/architecture.py` de la referencia) y READMEs por subproyecto con orden de despliegue y variables de entorno.
+11. CI en GitHub Actions (formato, lint y tests).
+
+## Ajustes pendientes al documento del Sprint 1
+
+- La arquitectura ahora tiene 4 Lambdas de pipeline + QueryAPI, con colas SQS entre etapas. Ya no son "2 Lambdas enlazados directamente".
+- Secrets Manager vuelve a la arquitectura (patrón del curso).
+- "Comunidades/foros" se reemplaza por Ciencuadras.
+- El presupuesto es el Free Plan con créditos, no "100% Free Tier" ni Learner Lab. Indicar el gasto estimado (~$15–20/mes, dominado por RDS).
+- La capa analítica es RDS PostgreSQL (estrella), no Glue + Athena sobre S3.
+- La deduplicación usa `pg_trgm` (índice GIN), no un índice hash exacto.
+- Explicar la ponderación del DQS (87,1 no es el promedio simple de las 5 dimensiones, que da 84,9).

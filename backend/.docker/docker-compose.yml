@@ -1,0 +1,25 @@
+services:
+  proptech_backend:
+    container_name: 'PropTechBackend'
+    build:
+      context: .
+      dockerfile: ../../.docker/Dockerfile
+      target: img-backend
+    volumes:
+      - ../..:/app
+      - proptech-backend-bashhistory:/commandhistory
+    env_file:
+      - ../../.envs/aws.env
+      - ../../.envs/sls.env
+      - ../.envs/config.env
+    environment:
+      - DEPLOY_APP=proptech
+    working_dir: /app/backend
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -c
+      - sleep infinity
+
+volumes:
+  proptech-backend-bashhistory:

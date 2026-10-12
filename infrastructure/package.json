@@ -1,0 +1,12 @@
+{
+  "name": "proptech-infrastructure",
+  "devDependencies": {
+    "@serverless/safeguards-plugin": "^1.2.1",
+    "serverless-deployment-bucket": "^1.6.0",
+    "prettier": "^3.9.6"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  }
+}

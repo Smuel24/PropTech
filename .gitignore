@@ -1,15 +1,6 @@
-__pycache__/
-*.py[cod]
+# Restos locales del Sprint 1 (no van al repo)
 .venv/
-*.egg-info/
-.pytest_cache/
-.ipynb_checkpoints/
-
 .env
 data/
-
-# Terraform
-infra/.terraform/
-infra/*.tfstate
-infra/*.tfstate.*
-infra/.terraform.lock.hcl
+__pycache__/
+.pytest_cache/

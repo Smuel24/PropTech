@@ -1,0 +1,13 @@
+{
+  "name": "proptech-backend",
+  "devDependencies": {
+    "@serverless/safeguards-plugin": "^1.2.1",
+    "serverless-deployment-bucket": "^1.6.0",
+    "prettier": "^3.9.6"
+  },
+  "scripts": {
+    "format": "prettier --write . && yapf -i -r src/ tests/ && python3 -m isort src/ tests/",
+    "format:check": "prettier --check . && yapf --diff -r src/ tests/ && python3 -m isort --check-only src/ tests/",
+    "test": "python3 -m pytest"
+  }
+}
