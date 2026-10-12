@@ -1,0 +1,8 @@
+Resources:
+  ScrapingLayerArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ScrapingLayerArn
+      Tier: Standard
+      Type: String
+      Value: !Ref ScrapingLambdaLayer

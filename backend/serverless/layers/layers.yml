@@ -1,0 +1,7 @@
+Scraping:
+  name: ${self:custom.servicePrefix}-Scraping
+  package:
+    patterns:
+      - '!./**'
+      - python/**
+  path: ../../src/layers/scraping
