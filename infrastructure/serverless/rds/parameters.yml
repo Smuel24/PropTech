@@ -1,0 +1,40 @@
+Resources:
+  ProptechMasterSecretArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ProptechMasterSecretArn
+      Tier: Standard
+      Type: String
+      Value: !Ref ProptechMasterSecret
+
+  ProptechMasterSecretName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ProptechMasterSecretName
+      Tier: Standard
+      Type: String
+      Value: !Sub /${self:custom.servicePrefix}/MasterCredentials
+
+  ProptechReadOnlySecretArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ProptechReadOnlySecretArn
+      Tier: Standard
+      Type: String
+      Value: !Ref ProptechReadOnlySecret
+
+  ProptechReadOnlySecretName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ProptechReadOnlySecretName
+      Tier: Standard
+      Type: String
+      Value: !Sub /${self:custom.servicePrefix}/ReadOnlyCredentials
+
+  ProptechDBInstanceEndpoint:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ProptechDBInstanceEndpoint
+      Tier: Standard
+      Type: String
+      Value: !GetAtt ProptechDBInstance.Endpoint.Address

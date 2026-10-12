@@ -1,0 +1,95 @@
+Resources:
+  ProptechSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allows inbound PostgreSQL access to the proptech RDS instance
+      VpcId: ${env:DEFAULT_VPC_ID}
+      # Abierto como en la referencia: las Lambdas corren fuera de la VPC (sin
+      # NAT Gateway, ~$32/mes) y llegan a RDS por internet. La protección es
+      # la contraseña (Secrets Manager) y el cifrado en tránsito.
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          CidrIp: 0.0.0.0/0
+
+  ProptechDBSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Default VPC subnets for the proptech RDS instance
+      SubnetIds: !Split [',', '${env:DEFAULT_VPC_SUBNET_IDS}']
+
+  ProptechMasterSecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub /${self:custom.servicePrefix}/MasterCredentials
+      Description: RDS master credentials for the proptech PostgreSQL instance
+      GenerateSecretString:
+        SecretStringTemplate: !Sub |
+          {
+            "username": "${self:custom.rds.masterUsername}"
+          }
+        GenerateStringKey: password
+        ExcludeCharacters: '"''(),./:;<=>?@[\]^`{|}~%#&!'
+
+  ProptechReadOnlySecret:
+    Type: AWS::SecretsManager::Secret
+    Properties:
+      Name: !Sub /${self:custom.servicePrefix}/ReadOnlyCredentials
+      Description: Read-only credentials (QueryAPI) for the proptech PostgreSQL instance
+      GenerateSecretString:
+        SecretStringTemplate: !Sub |
+          {
+            "username": "${self:custom.rds.readOnlyUsername}"
+          }
+        GenerateStringKey: password
+        ExcludeCharacters: '"''(),./:;<=>?@[\]^`{|}~%#&!'
+
+  ProptechDBInstance:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Delete
+    UpdateReplacePolicy: Delete
+    Properties:
+      DBInstanceIdentifier: ${self:custom.servicePrefix}
+      Engine: postgres
+      EngineVersion: '18.3'
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: '20'
+      StorageType: gp2
+      # Sin costo extra en db.t4g.micro.
+      StorageEncrypted: true
+      DBName: proptech
+      Port: '5432'
+      MasterUsername: ${self:custom.rds.masterUsername}
+      MasterUserPassword: !Sub
+        - '{{resolve:secretsmanager:${SecretId}::password}}'
+        - SecretId: !Ref ProptechMasterSecret
+      DBSubnetGroupName: !Ref ProptechDBSubnetGroup
+      VPCSecurityGroups:
+        - !GetAtt ProptechSecurityGroup.GroupId
+      PubliclyAccessible: true
+      MultiAZ: false
+      AllowMajorVersionUpgrade: false
+      BackupRetentionPeriod: 1
+      DeletionProtection: false
+
+  # Agrega host, port y dbname de la instancia al JSON de cada secreto.
+  ProptechMasterSecretAttachment:
+    Type: AWS::SecretsManager::SecretTargetAttachment
+    DependsOn:
+      - ProptechDBInstance
+      - ProptechMasterSecret
+    Properties:
+      SecretId: !Ref ProptechMasterSecret
+      TargetId: !Ref ProptechDBInstance
+      TargetType: AWS::RDS::DBInstance
+
+  ProptechReadOnlySecretAttachment:
+    Type: AWS::SecretsManager::SecretTargetAttachment
+    DependsOn:
+      - ProptechDBInstance
+      - ProptechReadOnlySecret
+    Properties:
+      SecretId: !Ref ProptechReadOnlySecret
+      TargetId: !Ref ProptechDBInstance
+      TargetType: AWS::RDS::DBInstance
