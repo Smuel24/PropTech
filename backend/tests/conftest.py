@@ -35,3 +35,14 @@ def importar_handler(modulo):
     entorno y crean el cliente boto3 al importarse, y eso debe pasar dentro
     del mock de moto."""
     return importlib.reload(importlib.import_module(modulo))
+
+
+def tiene_campo(anuncio, ruta):
+    """True si el anuncio tiene el campo; `ruta` acepta puntos
+    (`data.mnombrevisitor`), igual que CAMPOS_PII."""
+    actual = anuncio
+    for parte in ruta.split('.'):
+        if not isinstance(actual, dict) or parte not in actual:
+            return False
+        actual = actual[parte]
+    return True

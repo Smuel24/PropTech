@@ -8,6 +8,7 @@
   "scripts": {
     "format": "prettier --write . && yapf -i -r src/ tests/ && python3 -m isort src/ tests/",
     "format:check": "prettier --check . && yapf --diff -r src/ tests/ && python3 -m isort --check-only src/ tests/",
-    "test": "python3 -m pytest"
+    "test": "python3 -m pytest",
+    "test:vivo": "python3 -m pytest -m vivo -v"
   }
 }

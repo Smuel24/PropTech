@@ -4,7 +4,12 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from tests.conftest import importar_handler
+from src.common.portales import obtener_portal
+from tests.conftest import (
+    FIXTURES,
+    importar_handler,
+    tiene_campo,
+)
 
 BUCKET = 'proptech-listings-raw-test'
 MENSAJE = {
@@ -92,3 +97,76 @@ def test_bloqueo_del_portal_lanza_error_para_que_sqs_reintente(
 
     with pytest.raises(Exception, match='__NEXT_DATA__'):
         handler.handler(_evento(MENSAJE), None)
+
+
+# Un caso por portal: mensaje de la cola -> archivo en S3 sin PII.
+CASOS_POR_PORTAL = [
+    (
+        'fincaraiz',
+        {
+            'operacion': 'venta',
+            'tipo': 'apartamentos',
+            'ciudad': 'medellin',
+        },
+        None,
+        'raw/fincaraiz/2026-10-12/venta-apartamentos-medellin/pagina-001.json',
+        21,
+    ),
+    (
+        'ciencuadras',
+        {
+            'operacion': 'venta',
+            'ciudad': 'medellin',
+            'ruta': '/venta/medellin/el-poblado/buenos-aires/apartamento',
+        },
+        'ciencuadras/venta-apartamento-medellin.html',
+        'raw/ciencuadras/2026-10-12/'
+        'venta-medellin-el-poblado-buenos-aires-apartamento/pagina-001.json',
+        3,
+    ),
+    (
+        'metrocuadrado',
+        {
+            'operacion': 'venta',
+            'tipo': 'apartamentos',
+            'ciudad': 'medellin',
+        },
+        'metrocuadrado/apartamentos-venta-medellin.html',
+        'raw/metrocuadrado/2026-10-12/venta-apartamentos-medellin/'
+        'pagina-001.json',
+        3,
+    ),
+]
+
+
+@pytest.mark.parametrize('portal,busqueda,fixture,key,total',
+                         CASOS_POR_PORTAL,
+                         ids=[c[0] for c in CASOS_POR_PORTAL])
+def test_cada_portal_queda_en_s3_sin_pii(entorno, html_fincaraiz, monkeypatch,
+                                         portal, busqueda, fixture, key, total):
+    handler, s3 = entorno
+    html = (FIXTURES /
+            fixture).read_text(encoding='utf-8') if fixture else html_fincaraiz
+    monkeypatch.setattr(handler, 'descargar', lambda url: html)
+    mensaje = {
+        'portal': portal,
+        'busqueda': busqueda,
+        'pagina': 1,
+        'fecha': '2026-10-12',
+    }
+
+    handler.handler(_evento(mensaje), None)
+
+    guardado = _leer(s3, key)
+    assert guardado['portal'] == portal
+    assert guardado['busqueda'] == busqueda
+    assert len(guardado['anuncios']) == total
+    modulo = obtener_portal(portal)
+    for anuncio in guardado['anuncios']:
+        for campo in modulo.CAMPOS_PII:
+            assert not tiene_campo(anuncio, campo), campo
+    # Los teléfonos y correos falsos de los fixtures no llegan a S3.
+    texto = json.dumps(guardado, ensure_ascii=False)
+    for dato in ('310 555 1234', 'ventas@ejemplo.com', '3000000000',
+                 'Vendedor Falso'):
+        assert dato not in texto

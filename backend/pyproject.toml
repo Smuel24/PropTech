@@ -31,3 +31,5 @@ enable = [
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
+addopts = "-m 'not vivo'"
+markers = ["vivo: pruebas contra los portales reales (npm run test:vivo)"]
