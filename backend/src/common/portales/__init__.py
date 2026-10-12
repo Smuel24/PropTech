@@ -13,11 +13,16 @@ Cada adaptador expone:
 - quitar_pii(anuncio) -> anuncio sin datos del anunciante.
 """
 
-from src.common.portales import ciencuadras, fincaraiz
+from src.common.portales import (
+    ciencuadras,
+    fincaraiz,
+    metrocuadrado,
+)
 
 PORTALES = {
     'fincaraiz': fincaraiz,
     'ciencuadras': ciencuadras,
+    'metrocuadrado': metrocuadrado,
 }
 
 
