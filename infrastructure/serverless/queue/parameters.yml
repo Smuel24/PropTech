@@ -1,0 +1,40 @@
+Resources:
+  PagesToScrapeQueueUrl:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/PagesToScrapeQueueUrl
+      Tier: Standard
+      Type: String
+      Value: !Ref PagesToScrapeQueue
+
+  PagesToScrapeQueueArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/PagesToScrapeQueueArn
+      Tier: Standard
+      Type: String
+      Value: !GetAtt PagesToScrapeQueue.Arn
+
+  PagesToScrapeDLQName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/PagesToScrapeDLQName
+      Tier: Standard
+      Type: String
+      Value: ${self:custom.queue.pagesToScrape.dlqName.${self:custom.stage}}
+
+  PagesToScrapeDLQUrl:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/PagesToScrapeDLQUrl
+      Tier: Standard
+      Type: String
+      Value: !Ref PagesToScrapeDLQ
+
+  PagesToScrapeDLQArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/PagesToScrapeDLQArn
+      Tier: Standard
+      Type: String
+      Value: !GetAtt PagesToScrapeDLQ.Arn

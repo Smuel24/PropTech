@@ -1,0 +1,16 @@
+Resources:
+  RawListingsBucketName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/RawListingsBucketName
+      Tier: Standard
+      Type: String
+      Value: !Ref RawListingsBucket
+
+  RawListingsBucketArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/RawListingsBucketArn
+      Tier: Standard
+      Type: String
+      Value: !GetAtt RawListingsBucket.Arn

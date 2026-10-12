@@ -1,0 +1,24 @@
+Resources:
+  RawListingsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: ${self:custom.rawListingsBucket.name.${self:custom.stage}}
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          # Si se reprocesa un día, la versión vieja queda como "no actual";
+          # se borra a los 30 días para no pagar por copias que nadie usa.
+          - Id: ExpireNoncurrentVersions
+            Status: Enabled
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 30
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true

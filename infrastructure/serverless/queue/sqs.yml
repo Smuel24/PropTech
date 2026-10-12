@@ -1,0 +1,15 @@
+Resources:
+  PagesToScrapeDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: ${self:custom.queue.pagesToScrape.dlqName.${self:custom.stage}}
+      MessageRetentionPeriod: 1209600 # 14 days
+
+  PagesToScrapeQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: ${self:custom.queue.pagesToScrape.name.${self:custom.stage}}
+      VisibilityTimeout: ${self:custom.queue.pagesToScrape.visibilityTimeout}
+      RedrivePolicy:
+        deadLetterTargetArn: !GetAtt PagesToScrapeDLQ.Arn
+        maxReceiveCount: ${self:custom.queue.pagesToScrape.maxReceiveCount}
