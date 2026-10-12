@@ -1,0 +1,74 @@
+service: backend-pipeline
+frameworkVersion: '^4.6.2'
+configValidationMode: error
+
+provider:
+  name: aws
+  stage: dev
+  region: us-east-1
+  runtime: python3.13
+  architecture: ${file(../architecture.js):get}
+  stackName: ${env:DEPLOY_APP}-${self:service}
+  deploymentBucket:
+    name: ${self:custom.s3.deploymentBucketName.${self:custom.stage}}
+
+package:
+  individually: true
+  patterns:
+    - '!./**'
+
+resources:
+  - ${file(iam.yml)}
+
+functions: ${file(functions.yml)}
+
+plugins:
+  - serverless-deployment-bucket
+  - '@serverless/safeguards-plugin'
+
+custom:
+  stage: ${opt:stage, self:provider.stage}
+  safeguards:
+    - safeguard: framework-version
+      enforcementLevel: warning
+      config: ${self:frameworkVersion}
+    - safeguard: allowed-regions
+      enforcementLevel: error
+      config:
+        - ${self:provider.region}
+    - safeguard: allowed-function-names
+      enforcementLevel: warning
+      config: ${self:custom.servicePrefix}-${FUNCTION}
+    - safeguard: no-wild-iam-role-statements
+      enforcementLevel: warning
+    - safeguard: allowed-stages
+      enforcementLevel: error
+      config:
+        - dev
+        - test
+        - prod
+  servicePrefix: ${env:DEPLOY_APP}-${self:service}
+  developer: ${env:DEVELOPER}
+  s3:
+    deploymentBucketName:
+      dev: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.${self:custom.developer}.deploys
+      test: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.deploys
+      prod: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.deploys
+    rawListingsBucket:
+      name: ${ssm:/${env:DEPLOY_APP}-storage/RawListingsBucketName}
+      arn: ${ssm:/${env:DEPLOY_APP}-storage/RawListingsBucketArn}
+  layers:
+    scraping: ${ssm:/${env:DEPLOY_APP}-backend-layers/ScrapingLayerArn}
+  sqs:
+    pagesToScrape:
+      url: ${ssm:/${env:DEPLOY_APP}-queue/PagesToScrapeQueueUrl}
+      arn: ${ssm:/${env:DEPLOY_APP}-queue/PagesToScrapeQueueArn}
+  scraping:
+    # Tope de páginas por búsqueda; solo aplica a portales paginados
+    # (FincaRaíz, 21 anuncios c/u). En 2 para la primera prueba desde AWS.
+    # Luego 20 (~8.400 anuncios al día con 20 búsquedas).
+    maxPages: 2
+    # Tope de búsquedas por corrida y portal; si hay más, rota cada día.
+    # FincaRaíz y Metrocuadrado tienen 20; Ciencuadras ~3.500 barrios. En 10
+    # para la prueba; luego 400 (Ciencuadras completa la vuelta en ~9 días).
+    maxBusquedas: 10

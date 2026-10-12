@@ -1,0 +1,56 @@
+ListingsFinder:
+  name: ${self:custom.servicePrefix}-ListingsFinder
+  handler: src/listings_finder/handler.handler
+  role: !GetAtt ListingsFinderRole.Arn
+  timeout: 300
+  memorySize: 256
+  # Sin reintentos automáticos: reintentar re-encolaría todas las búsquedas.
+  # El error queda en la métrica Errors y se corre a mano si hace falta.
+  maximumRetryAttempts: 0
+  package:
+    patterns:
+      - ../../src/common/**
+      - ../../src/listings_finder/**
+  layers:
+    - ${self:custom.layers.scraping}
+  environment:
+    PAGES_TO_SCRAPE_QUEUE_URL: ${self:custom.sqs.pagesToScrape.url}
+    MAX_PAGES: ${self:custom.scraping.maxPages}
+    MAX_BUSQUEDAS: ${self:custom.scraping.maxBusquedas}
+  events:
+    # Una regla por portal, escalonadas una hora para no solaparse.
+    # 07:00 UTC = 2:00 a. m. en Colombia.
+    - schedule:
+        rate: cron(0 7 * * ? *)
+        input:
+          portal: fincaraiz
+    - schedule:
+        rate: cron(0 8 * * ? *)
+        input:
+          portal: ciencuadras
+    - schedule:
+        rate: cron(0 9 * * ? *)
+        input:
+          portal: metrocuadrado
+
+PageScraper:
+  name: ${self:custom.servicePrefix}-PageScraper
+  handler: src/page_scraper/handler.handler
+  role: !GetAtt PageScraperRole.Arn
+  timeout: 60
+  memorySize: 256
+  package:
+    patterns:
+      - ../../src/common/**
+      - ../../src/page_scraper/**
+  layers:
+    - ${self:custom.layers.scraping}
+  environment:
+    RAW_LISTINGS_BUCKET_NAME: ${self:custom.s3.rawListingsBucket.name}
+  events:
+    - sqs:
+        arn: ${self:custom.sqs.pagesToScrape.arn}
+        batchSize: 1
+        # Máximo 2 Lambdas a la vez sobre el portal. Se limita aquí y no con
+        # reservedConcurrency: la cuenta nueva solo tiene 10 de concurrencia.
+        maximumConcurrency: 2
