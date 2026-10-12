@@ -84,3 +84,37 @@ def extraer_anuncios(html):
 
 def quitar_pii(anuncio):
     return pii.quitar_pii(anuncio, CAMPOS_PII, CAMPOS_TEXTO_LIBRE)
+
+
+def mapear_a_esquema_comun(anuncio):
+    operaciones = anuncio.get('offerType') or ''
+    coordenadas = anuncio.get('coordinates') or {}
+    return {
+        'listing_id': anuncio.get('id'),
+        'url_anuncio': SITIO + anuncio['url'] if anuncio.get('url') else None,
+        # Sus fotos tienen protección anti-hotlink (responden 403 fuera de
+        # ciencuadras.com), así que no se muestran.
+        'imagen_url': None,
+        'titulo': None,
+        'operaciones': operaciones,
+        'precio_venta': anuncio.get('salePrice'),
+        # En anuncios solo de venta `rentPrice` repite la administración.
+        'precio_arriendo': (anuncio.get('rentPrice')
+                            if 'arriendo' in operaciones.lower() else None),
+        'administracion': anuncio.get('adminValue'),
+        'tipo': anuncio.get('realEstateType'),
+        'area_m2': anuncio.get('area') or anuncio.get('privateArea'),
+        'habitaciones': anuncio.get('rooms'),
+        'banos': anuncio.get('baths'),
+        'garajes': anuncio.get('garages'),
+        'estrato': anuncio.get('stratum'),
+        'ciudad': anuncio.get('city'),
+        'barrio': anuncio.get('neighborhood'),
+        'sector': anuncio.get('locality'),
+        'latitud': coordenadas.get('latitude'),
+        'longitud': coordenadas.get('longitude'),
+        'coordenadas_aproximadas': False,
+        'direccion': anuncio.get('address'),
+        'es_nuevo': None,
+        'publicado_en': anuncio.get('createdAt'),
+    }

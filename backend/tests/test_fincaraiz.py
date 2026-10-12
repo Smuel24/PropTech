@@ -1,5 +1,6 @@
 import pytest
 
+from src.common.limpieza import limpiar
 from src.common.portales import fincaraiz, obtener_portal
 
 BUSQUEDA = {
@@ -75,3 +76,23 @@ def test_pagina_mas_alla_del_final_no_tiene_anuncios():
 def test_portal_desconocido():
     with pytest.raises(ValueError):
         obtener_portal('olx')
+
+
+def test_mapea_al_esquema_comun(html_fincaraiz):
+    mapeado = fincaraiz.mapear_a_esquema_comun(
+        fincaraiz.extraer_anuncios(html_fincaraiz)[0])
+    assert mapeado['listing_id'] == 5399371
+    assert mapeado['precio_venta'] == 1125585055
+    assert mapeado['precio_arriendo'] is None
+    assert mapeado['area_m2'] == 87
+    assert mapeado['tipo'] == 'Apartamento'
+    assert mapeado['ciudad'] == 'Medellín'
+    assert mapeado['latitud'] == '6.2184562'
+    assert mapeado['url_anuncio'].startswith('https://www.fincaraiz.com.co/')
+    assert mapeado['imagen_url'].startswith('https://')
+
+
+def test_todos_los_anuncios_del_fixture_pasan_la_limpieza(html_fincaraiz):
+    for anuncio in fincaraiz.extraer_anuncios(html_fincaraiz):
+        _, motivos = limpiar(fincaraiz.mapear_a_esquema_comun(anuncio), 'venta')
+        assert motivos == []

@@ -72,3 +72,66 @@ def _resultados(html):
     # un error, simplemente no hay anuncios.
     return (datos.get('props', {}).get('pageProps', {}).get(
         'fetchResult', {}).get('searchFast') or {})
+
+
+def mapear_a_esquema_comun(anuncio):
+    ubicacion = anuncio.get('locations') or {}
+    principal = ubicacion.get('location_main') or {}
+    if principal.get('location_type') == 'neighbourhood':
+        barrio = principal.get('name')
+    else:
+        barrio = _primero(ubicacion.get('neighbourhood'))
+    operacion = (anuncio.get('operation_type') or {}).get('name') or ''
+    precio = (anuncio.get('price') or {}).get('amount')
+    return {
+        'listing_id':
+            anuncio.get('id'),
+        'url_anuncio':
+            SITIO + anuncio['link'] if anuncio.get('link') else None,
+        'imagen_url':
+            anuncio.get('img'),
+        'titulo':
+            anuncio.get('title'),
+        'operaciones':
+            operacion,
+        'precio_venta':
+            precio if 'venta' in operacion.lower() else None,
+        'precio_arriendo':
+            precio if 'arriendo' in operacion.lower() else None,
+        'administracion': (anuncio.get('commonExpenses') or {}).get('amount'),
+        'tipo': (anuncio.get('property_type') or {}).get('name'),
+        'area_m2':
+            anuncio.get('m2') or anuncio.get('m2Built'),
+        # `rooms` suele venir en 0; las habitaciones están en `bedrooms`.
+        'habitaciones':
+            anuncio.get('bedrooms'),
+        'banos':
+            anuncio.get('bathrooms'),
+        'garajes':
+            anuncio.get('garage'),
+        'estrato':
+            anuncio.get('stratum'),
+        'ciudad':
+            _primero(ubicacion.get('city')),
+        'barrio':
+            barrio,
+        'sector':
+            _primero(ubicacion.get('zone'))
+            or _primero(ubicacion.get('commune')),
+        'latitud':
+            anuncio.get('latitude'),
+        'longitud':
+            anuncio.get('longitude'),
+        'coordenadas_aproximadas':
+            not anuncio.get('showAddress', True),
+        'direccion':
+            anuncio.get('address'),
+        'es_nuevo':
+            bool(anuncio.get('isProject')),
+        'publicado_en':
+            anuncio.get('created_at'),
+    }
+
+
+def _primero(lugares):
+    return lugares[0].get('name') if lugares else None

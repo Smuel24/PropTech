@@ -54,3 +54,30 @@ PageScraper:
         # Máximo 2 Lambdas a la vez sobre el portal. Se limita aquí y no con
         # reservedConcurrency: la cuenta nueva solo tiene 10 de concurrencia.
         maximumConcurrency: 2
+
+ValidateAndClean:
+  name: ${self:custom.servicePrefix}-ValidateAndClean
+  handler: src/validate_and_clean/handler.handler
+  role: !GetAtt ValidateAndCleanRole.Arn
+  timeout: 60
+  memorySize: 256
+  package:
+    patterns:
+      - ../../src/common/**
+      - ../../src/validate_and_clean/**
+  # Solo usa boto3 (viene en el runtime): no necesita capas.
+  environment:
+    LISTINGS_TO_PERSIST_QUEUE_URL: ${self:custom.sqs.listingsToPersist.url}
+  # El evento S3 invoca de forma asíncrona: AWS reintenta 2 veces y, si sigue
+  # fallando, manda el evento a esta cola en vez de perderlo.
+  maximumRetryAttempts: 2
+  destinations:
+    onFailure: ${self:custom.sqs.validateAndCleanDLQ.arn}
+  events:
+    - s3:
+        bucket: ${self:custom.s3.rawListingsBucket.name}
+        event: s3:ObjectCreated:*
+        rules:
+          - prefix: raw/
+          - suffix: .json
+        existing: true

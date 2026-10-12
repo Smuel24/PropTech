@@ -62,3 +62,26 @@ def test_quita_el_nombre_del_anunciante_anidado_en_data(html_metrocuadrado):
 def test_pagina_sin_initial_results_es_un_error():
     with pytest.raises(metrocuadrado.PaginaInesperadaError):
         metrocuadrado.extraer_anuncios('<html>Incapsula incident</html>')
+
+
+def test_mapea_al_esquema_comun(html_metrocuadrado):
+    mapeado = metrocuadrado.mapear_a_esquema_comun(
+        metrocuadrado.extraer_anuncios(html_metrocuadrado)[0])
+    assert mapeado['listing_id'] == '22274-C0019-04'
+    assert mapeado['precio_venta'] == 2111214000
+    assert mapeado['area_m2'] == 140.28
+    assert mapeado['barrio'] == 'EL POBLADO'
+    assert mapeado['latitud'] == 6.2081
+    assert mapeado['direccion'] is None  # Metrocuadrado no trae dirección
+    assert mapeado['es_nuevo'] is True
+
+
+def test_marca_las_coordenadas_aproximadas():
+    mapeado = metrocuadrado.mapear_a_esquema_comun({
+        'ubicacionaproximada': 'S',
+        'localizacion': {
+            'lat': 6.2,
+            'lon': -75.5
+        },
+    })
+    assert mapeado['coordenadas_aproximadas'] is True

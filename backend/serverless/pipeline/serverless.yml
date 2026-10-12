@@ -63,6 +63,11 @@ custom:
     pagesToScrape:
       url: ${ssm:/${env:DEPLOY_APP}-queue/PagesToScrapeQueueUrl}
       arn: ${ssm:/${env:DEPLOY_APP}-queue/PagesToScrapeQueueArn}
+    listingsToPersist:
+      url: ${ssm:/${env:DEPLOY_APP}-queue/ListingsToPersistQueueUrl}
+      arn: ${ssm:/${env:DEPLOY_APP}-queue/ListingsToPersistQueueArn}
+    validateAndCleanDLQ:
+      arn: ${ssm:/${env:DEPLOY_APP}-queue/ValidateAndCleanDLQArn}
   scraping:
     # Tope de páginas por búsqueda; solo aplica a portales paginados
     # (FincaRaíz, 21 anuncios c/u). En 2 para la primera prueba desde AWS.

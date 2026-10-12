@@ -11,6 +11,8 @@ Cada adaptador expone:
 - extraer_anuncios(html) -> lista de anuncios crudos. Lanza error si la
   página no tiene la estructura esperada (bloqueo o cambio del sitio).
 - quitar_pii(anuncio) -> anuncio sin datos del anunciante.
+- mapear_a_esquema_comun(anuncio) -> dict con los campos que espera
+  `common/limpieza.limpiar()`. Solo renombra; la limpieza es común.
 """
 
 from src.common.portales import (

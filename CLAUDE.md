@@ -112,19 +112,19 @@ El scraping completo de un portal puede tardar mucho más que el límite de 15 m
 - Página sin `__NEXT_DATA__` (bloqueo o cambio del sitio) -> error -> reintentos -> DLQ. Página vacía (más allá del final) -> warning, no guarda nada.
 - Timeout 60 s.
 
-**3. ValidateAndClean**
-- Disparador: evento S3 `ObjectCreated` con prefijo `raw/` y sufijo `.json` (`existing: true`, como en la referencia). Configurar un destino `onFailure` (DLQ): una invocación asíncrona que falla 3 veces se pierde si no.
-- Cada objeto es una página con varios anuncios: procesa la lista `anuncios`.
-- Mapea el payload de cada portal a un esquema común (un adaptador por portal en `src/common/portales/`).
-- Normaliza ciudad y barrio contra un catálogo cerrado (lookup table). El perfilamiento encontró 11 variantes de texto para 7 ciudades reales.
-- Valida: precio > 0, área > 0 (hubo áreas negativas), tipo de inmueble y operación (venta/arriendo) en catálogo, precio/m² dentro de rangos razonables.
-- La PII ya llega quitada desde PageScraper; aquí no se vuelve a guardar nada del anunciante (Ley 1581 de 2012).
-- Genera `direccion_normalizada` (minúsculas, sin tildes, abreviaturas unificadas: "cl"/"calle", "cra"/"carrera", "#"/"no") y `precio_m2`.
-- Envía el registro limpio a `listings-to-persist`. Los registros inválidos se descartan con log estructurado (y opcionalmente se copian a `rejected/` en S3).
+**3. ValidateAndClean** — ✅ construido
+- Disparador: evento S3 `ObjectCreated` con prefijo `raw/` y sufijo `.json` (`existing: true`). `maximumRetryAttempts: 2` y destino `onFailure` a la cola `validate-and-clean-dlq` (si no, una invocación asíncrona que falla se pierde).
+- Cada objeto es una página: procesa la lista `anuncios`. Cada portal traduce con `mapear_a_esquema_comun()` (solo renombra y convierte); toda la limpieza vive en `src/common/limpieza.py`, igual para los 3.
+- Catálogos: ciudades (las 5 del Valle de Aburrá; Rionegro y otras se rechazan) y tipos (`apartamento`, `apartaestudio`, `casa`, `casa campestre`). Barrio y sector se normalizan como texto (sin tildes, `No.2`/`NO2` -> `2`) y se vacían valores basura (`NA`, `A.S.D`, la ciudad puesta como barrio). Falta un catálogo cerrado de barrios oficiales (pendiente).
+- La operación sale de la **búsqueda**: hay anuncios "Venta y Arriendo" / "Arriendo o venta" y se toma el precio que corresponde. Ojo Ciencuadras: en anuncios solo de venta `rentPrice` repite la administración.
+- Rechaza (motivos): `sin_id`, `operacion_no_coincide`, `tipo_fuera_de_catalogo`, `ciudad_fuera_de_alcance`, `precio_invalido`, `area_invalida` (fuera de 10–10.000 m²), `precio_m2_fuera_de_rango` (venta 0,8–40 M; arriendo 8 mil–300 mil COP/m² al mes; calibrado con datos reales del 2026-10-12), `error_de_mapeo`. Datos sospechosos que no invalidan el anuncio (estrato fuera de 1–6, coordenadas fuera del Valle de Aburrá) se vacían.
+- Genera `precio_m2` y `direccion_normalizada` (minúsculas, sin tildes, `cl/cll` -> `calle`, `cra/kr` -> `carrera`, `tv` -> `transversal`, `no/nro` -> `#`).
+- Envía cada anuncio limpio (con el crudo en `payload`, máx. ~19 KB) a `listings-to-persist` con `send_message_batch`. Los rechazados van a `rejected/<misma ruta>` con sus motivos. Log JSON con conteos por motivo.
+- En datos reales (413 anuncios, 3 portales, venta/arriendo, Medellín/Envigado) pasan 409.
 
 **4. DedupeAndPersist**
 - Disparador: SQS `listings-to-persist`, `batchSize: 1`.
-- Deduplicación difusa entre portales: es el mismo inmueble si coinciden tipo y operación, están a menos de ~50 m (latitud/longitud: FincaRaíz y Ciencuadras las traen), el área está dentro de ±5% y coinciden las habitaciones. `similarity(direccion_normalizada, ...) > 0.8` con `pg_trgm` es señal extra o respaldo cuando no hay coordenadas (FincaRaíz a veces da "Contree las palmas, Túnel de Oriente" como dirección). **Metrocuadrado no trae coordenadas ni dirección**: para él solo hay barrio + área ±5% + precio + habitaciones (match más débil, calibrar).
+- Deduplicación difusa entre portales: es el mismo inmueble si coinciden tipo y operación, están a menos de ~50 m (latitud/longitud: FincaRaíz y Ciencuadras las traen), el área está dentro de ±5% y coinciden las habitaciones. `similarity(direccion_normalizada, ...) > 0.8` con `pg_trgm` es señal extra o respaldo cuando no hay coordenadas (FincaRaíz a veces da "Contree las palmas, Túnel de Oriente" como dirección). **Metrocuadrado no trae dirección, pero sí coordenadas** (`localizacion`, a veces aproximadas: `ubicacionaproximada: "S"`, y los proyectos comparten las del proyecto): no usar coordenadas marcadas `coordenadas_aproximadas` para el match.
 - Concurrencia: con 2 Lambdas a la vez, dos anuncios del mismo inmueble pueden crear dos `inmuebles`. Usar `pg_advisory_xact_lock` (p. ej. por barrio) durante la búsqueda del match.
 - Upsert idempotente por `(portal, listing_id)` en `anuncios_raw` con `first_seen`/`last_seen`, y vinculación al `inmueble_id` canónico. Reprocesar un mensaje nunca debe crear duplicados. Un mismo anuncio puede salir en dos búsquedas (la de Envigado trae anuncios de Medellín).
 - Actualiza el modelo estrella. **Grano del hecho: un snapshot por anuncio por día observado** (decidido 2026-10-12), para no perder la historia de precios y poder ver la evolución y cuándo desaparece un anuncio.
@@ -194,7 +194,7 @@ Propuesta inicial (ajustar al implementar):
 ## Infraestructura (stacks de `infrastructure/`)
 
 - **storage** ✅: bucket `RawListingsBucket` con versionado (versiones viejas expiran a los 30 días), cifrado AES256 y bloqueo de acceso público. Prefijos: `raw/`, `rejected/`, `profiling/`. Publica nombre y ARN en SSM.
-- **queue**: `pages-to-scrape` ✅ (`VisibilityTimeout` 360, 6 veces el timeout de PageScraper) y `listings-to-persist` (pendiente, `VisibilityTimeout` 180), cada una con DLQ (retención 14 días, `maxReceiveCount: 3`). Publica URL, ARN y nombre de cada cola y DLQ en SSM.
+- **queue** ✅: `pages-to-scrape` (`VisibilityTimeout` 360, 6 veces el timeout de PageScraper), `listings-to-persist` (`VisibilityTimeout` 180, retención 14 días) y `validate-and-clean-dlq` (destino `onFailure`); las dos primeras con DLQ (retención 14 días, `maxReceiveCount: 3`). Publica URL, ARN y nombre de cada cola y DLQ en SSM.
 - **rds**: copiar `infrastructure/serverless/rds` de la referencia casi igual: `db.t4g.micro`, 20 GB gp2, Single-AZ, `PubliclyAccessible: true` en la VPC por defecto, `BackupRetentionPeriod: 1`, `DeletionPolicy: Delete`, secreto maestro generado por CloudFormation en Secrets Manager. Cambios: nombre de la base `proptech`, usuario maestro propio, y el secreto de solo lectura.
 - **alerts**: tópico SNS con suscripción de correo, alarmas de CloudWatch sobre ambas DLQ, y AWS Budget mensual con el umbral en el gasto real estimado (~$20; el de $1 de la referencia se dispararía siempre por RDS). Se despliega al final.
 
@@ -229,9 +229,10 @@ El código del Sprint 1 (commits `a078dca` y `08a203b`: `scrape.py` con Playwrig
 Construido (2026-10-12), con tests (`npm test` en el contenedor de backend):
 
 - Devcontainers y `.envs/` de `backend` e `infrastructure` (copiados de la referencia, `DEPLOY_APP=proptech`). Los `.env` locales están en `.gitignore`.
-- `infrastructure/serverless/storage` y `infrastructure/serverless/queue` (solo `pages-to-scrape`).
+- `infrastructure/serverless/storage` y `infrastructure/serverless/queue`.
 - `backend/serverless/layers` (capa `Scraping`: `requests`).
-- `backend/serverless/pipeline`: ListingsFinder + PageScraper con FincaRaíz, Ciencuadras y Metrocuadrado.
+- `backend/serverless/pipeline`: ListingsFinder + PageScraper + ValidateAndClean con FincaRaíz, Ciencuadras y Metrocuadrado.
+- Tests en vivo contra los portales: `npm run test:vivo` (marca `vivo`, no corren con `npm test`).
 - Pendiente: verificar desde una Lambda desplegada que FincaRaíz no bloquea las IPs de AWS (hasta ahora solo probado desde una IP de casa).
 
 Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Academy, ya vencidas) y `data/` (CSV del Sprint 1). Se pueden borrar.
@@ -244,10 +245,10 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 ## Backlog sugerido (en orden)
 
 1. ~~Montar el monorepo y los devcontainers copiando la referencia; quitar el código viejo.~~ ✅
-2. Stacks `storage` ✅, `queue` (falta `listings-to-persist`) y `rds`.
+2. Stacks `storage` ✅, `queue` ✅ y `rds`.
 3. Migraciones iniciales: `pg_trgm`, `anuncios_raw`, `inmuebles`, estrella, catálogos de ubicación y tipo, rol de solo lectura.
 4. Capas `Scraping` ✅ y `Postgresql`.
-5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. Desplegar y probar desde AWS. Luego ValidateAndClean y DedupeAndPersist.
+5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. Desplegar y probar desde AWS. Luego DedupeAndPersist.
 6. Tests con `pytest` + `moto` por Lambda (fixtures con payloads reales de cada portal).
 7. Stack `api` y la web.
 8. Stack `alerts`.

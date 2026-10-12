@@ -66,3 +66,53 @@ def extraer_anuncios(html):
 
 def quitar_pii(anuncio):
     return pii.quitar_pii(anuncio, CAMPOS_PII, CAMPOS_TEXTO_LIBRE)
+
+
+def mapear_a_esquema_comun(anuncio):
+    localizacion = anuncio.get('localizacion') or {}
+    return {
+        'listing_id':
+            anuncio.get('midinmueble'),
+        'url_anuncio':
+            SITIO + anuncio['link'] if anuncio.get('link') else None,
+        'imagen_url':
+            anuncio.get('imageLink'),
+        'titulo':
+            anuncio.get('title'),
+        'operaciones':
+            anuncio.get('mtiponegocio'),
+        'precio_venta':
+            anuncio.get('mvalorventa'),
+        'precio_arriendo':
+            anuncio.get('mvalorarriendo'),
+        'administracion': (anuncio.get('data') or
+                           {}).get('mvaloradministracion'),
+        'tipo': (anuncio.get('mtipoinmueble') or {}).get('nombre'),
+        'area_m2':
+            anuncio.get('marea') or anuncio.get('areaprivada'),
+        'habitaciones':
+            anuncio.get('mnrocuartos'),
+        'banos':
+            anuncio.get('mnrobanos'),
+        'garajes':
+            anuncio.get('mnrogarajes'),
+        'estrato':
+            anuncio.get('estrato'),
+        'ciudad': (anuncio.get('mciudad') or {}).get('nombre'),
+        'barrio':
+            anuncio.get('mbarrio'),
+        'sector': (anuncio.get('mzona') or {}).get('nombre'),
+        'latitud':
+            localizacion.get('lat'),
+        'longitud':
+            localizacion.get('lon'),
+        'coordenadas_aproximadas':
+            anuncio.get('ubicacionaproximada') == 'S',
+        # Los resultados no traen dirección.
+        'direccion':
+            None,
+        'es_nuevo':
+            anuncio.get('mestadoinmueble') == 'Nuevo',
+        'publicado_en':
+            None,
+    }

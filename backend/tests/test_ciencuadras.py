@@ -68,3 +68,35 @@ def test_quita_los_datos_del_anunciante(html_ciencuadras):
 def test_pagina_sin_result_state_es_un_error():
     with pytest.raises(ciencuadras.PaginaInesperadaError):
         ciencuadras.extraer_anuncios('<html>Acceso denegado</html>')
+
+
+def test_mapea_al_esquema_comun(html_ciencuadras):
+    mapeado = ciencuadras.mapear_a_esquema_comun(
+        ciencuadras.extraer_anuncios(html_ciencuadras)[0])
+    assert mapeado['listing_id'] == '3903971'
+    assert mapeado['precio_venta'] == 695000000
+    assert mapeado['latitud'] == 6.264637
+    assert mapeado['direccion'] == 'carrera 76A #53-35'
+    # Sus fotos responden 403 fuera de ciencuadras.com.
+    assert mapeado['imagen_url'] is None
+
+
+def test_en_venta_el_rent_price_es_la_administracion_y_no_se_usa():
+    mapeado = ciencuadras.mapear_a_esquema_comun({
+        'offerType': 'Venta',
+        'salePrice': 695000000,
+        'rentPrice': 310000,
+        'adminValue': 310000,
+    })
+    assert mapeado['precio_arriendo'] is None
+    assert mapeado['administracion'] == 310000
+
+
+def test_arriendo_o_venta_trae_los_dos_precios():
+    mapeado = ciencuadras.mapear_a_esquema_comun({
+        'offerType': 'Arriendo o venta',
+        'salePrice': 4000000000,
+        'rentPrice': 15000000,
+    })
+    assert mapeado['precio_venta'] == 4000000000
+    assert mapeado['precio_arriendo'] == 15000000
