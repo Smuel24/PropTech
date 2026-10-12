@@ -25,7 +25,7 @@ Verificado contra `origin/develop` el 2026-10-12. Estas piezas se mencionan en e
 - Tests con `pytest` + `moto` (la referencia solo tiene fixtures y scripts `.sh` de prueba manual).
 - CI en `.github/workflows/`.
 
-Lo que sí existe y se copia: devcontainers, `.envs/`, `architecture.js`, stacks `infrastructure/serverless/{storage,queue,secrets,rds,alerts}`, `backend/serverless/{layers,batch}`, `backend/src/common/postgres.py`, `backend/database/rds/` (yoyo), `pyproject.toml`.
+Lo que sí existe y se copia: devcontainers, `.envs/`, `architecture.js`, stacks `infrastructure/serverless/{storage,queue,secrets,rds,alerts}`, `backend/serverless/{layers,batch}`, `backend/src/common/postgres.py`, `pyproject.toml`. La referencia usa yoyo para migraciones; **aquí se decidió Alembic** (2026-10-12).
 
 ## Cómo trabajar en este repositorio
 
@@ -57,9 +57,8 @@ backend/
     query_api/
     layers/<nombre>/requirements.txt
   database/rds/
-    migrate.sh    # yoyo-migrations, igual al de la referencia
-    yoyo.ini
-    migrations/   # <timestamp>_<descripcion>.sql + .rollback.sql
+    # Alembic (decidido 2026-10-12, en vez del yoyo de la referencia).
+    # Se construye al final, junto con CI/CD.
   tests/
 infrastructure/
   serverless/
@@ -122,13 +121,13 @@ El scraping completo de un portal puede tardar mucho más que el límite de 15 m
 - Envía cada anuncio limpio (con el crudo en `payload`, máx. ~19 KB) a `listings-to-persist` con `send_message_batch`. Los rechazados van a `rejected/<misma ruta>` con sus motivos. Log JSON con conteos por motivo.
 - En datos reales (413 anuncios, 3 portales, venta/arriendo, Medellín/Envigado) pasan 409.
 
-**4. DedupeAndPersist**
-- Disparador: SQS `listings-to-persist`, `batchSize: 1`.
-- Deduplicación difusa entre portales: es el mismo inmueble si coinciden tipo y operación, están a menos de ~50 m (latitud/longitud: FincaRaíz y Ciencuadras las traen), el área está dentro de ±5% y coinciden las habitaciones. `similarity(direccion_normalizada, ...) > 0.8` con `pg_trgm` es señal extra o respaldo cuando no hay coordenadas (FincaRaíz a veces da "Contree las palmas, Túnel de Oriente" como dirección). **Metrocuadrado no trae dirección, pero sí coordenadas** (`localizacion`, a veces aproximadas: `ubicacionaproximada: "S"`, y los proyectos comparten las del proyecto): no usar coordenadas marcadas `coordenadas_aproximadas` para el match.
-- Concurrencia: con 2 Lambdas a la vez, dos anuncios del mismo inmueble pueden crear dos `inmuebles`. Usar `pg_advisory_xact_lock` (p. ej. por barrio) durante la búsqueda del match.
-- Upsert idempotente por `(portal, listing_id)` en `anuncios_raw` con `first_seen`/`last_seen`, y vinculación al `inmueble_id` canónico. Reprocesar un mensaje nunca debe crear duplicados. Un mismo anuncio puede salir en dos búsquedas (la de Envigado trae anuncios de Medellín).
-- Actualiza el modelo estrella. **Grano del hecho: un snapshot por anuncio por día observado** (decidido 2026-10-12), para no perder la historia de precios y poder ver la evolución y cuándo desaparece un anuncio.
-- Credenciales: secreto de Secrets Manager por nombre (patrón `common/postgres.py` de la referencia).
+**4. DedupeAndPersist** — ✅ construido (falta probar el SQL contra Postgres, cuando existan las migraciones)
+- Disparador: SQS `listings-to-persist`, `batchSize: 1`, `maximumConcurrency: 2`. Timeout 30 s. Capa `Postgresql`. Credenciales: secreto maestro por nombre (`common/postgres.py`, reconecta si RDS se reinició, `sslmode=require`). Lógica en `src/dedupe_and_persist/persistencia.py`.
+- **Edificios (decidido 2026-10-12):** en un edificio los apartamentos suelen ser iguales en área, habitaciones y baños, así que esas señales no separan unidades. Por eso los anuncios con coordenadas exactas se agrupan en `edificios` (a menos de 30 m del mismo punto) y **la web muestra el grupo completo** para que el usuario compare; un error de deduplicación nunca esconde un apartamento. Sin coordenadas exactas (`coordenadas_aproximadas`), sin edificio.
+- **Inmueble (deduplicación conservadora):** solo se fusiona con un inmueble existente si es casi seguro: mismo edificio, portal distinto (un portal nunca se fusiona consigo mismo), misma operación y tipo, mismas habitaciones y baños, área ±2%, precio ±1% y **un solo candidato**. Proyectos nuevos (`es_nuevo`) nunca se fusionan. Ante la duda, inmueble nuevo. Las estadísticas usan mediana.
+- Concurrencia: `pg_advisory_xact_lock(hashtext(ciudad))` durante la búsqueda e inserción de edificio/inmueble.
+- Upsert idempotente en `anuncios_raw` por `(portal, listing_id, operacion)`: la operación va en la llave porque un anuncio "Venta y Arriendo" sale en las dos búsquedas con precios distintos. `first_seen`/`last_seen` con LEAST/GREATEST; un mensaje viejo reprocesado no pisa datos más nuevos (compara `scraped_at`). Un anuncio ya visto se queda en su inmueble.
+- Hecho: un snapshot por anuncio por día, `UNIQUE (anuncio_id, fecha_id)`.
 
 **5. QueryAPI** (`backend/serverless/api`)
 - API Gateway REST (eventos `http`, `cors: true`) + una Lambda, con el usuario de solo lectura de RDS.
@@ -178,24 +177,24 @@ Reglas de scraping:
 
 ## Modelo de datos (RDS PostgreSQL)
 
-Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque dos motores no se justifican para este volumen. Migraciones con `yoyo-migrations`, igual que `backend/database/rds/` de la referencia (archivos `.sql` + `.rollback.sql`).
+Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque dos motores no se justifican para este volumen. Migraciones con **Alembic** (pendiente, al final). Este es el esquema que `persistencia.py` ya usa, así que las migraciones deben crearlo tal cual:
 
-Propuesta inicial (ajustar al implementar):
-
-- Extensiones: `CREATE EXTENSION IF NOT EXISTS pg_trgm;` (no requiere `shared_preload_libraries`).
-- `anuncios_raw`: `id`, `portal`, `listing_id`, `url`, `payload JSONB` (crudo del portal), `direccion_normalizada`, `area_m2`, `precio`, `scraped_at`, `inmueble_id` (FK al inmueble canónico). `UNIQUE (portal, listing_id)`. Índice GIN `gin_trgm_ops` sobre `direccion_normalizada`.
-- `inmuebles`: entidad canónica deduplicada (un inmueble puede tener varios anuncios en distintos portales).
-- Estrella:
-  - `hecho_publicaciones`: `inmueble_id`, `fecha_id`, `ubicacion_id`, `tipo_inmueble_id`, `operacion` (venta/arriendo), `portal`, `precio`, `area_m2`, `precio_m2`.
-  - `dim_ubicacion` (ciudad, barrio, estrato si está disponible), `dim_tiempo` (día, mes, trimestre, año), `dim_tipo_inmueble` (apartamento, casa, apartaestudio, etc.).
-- Índices compuestos para las consultas de la API (ubicación + tiempo + operación). Evaluar particionamiento por mes solo si el volumen lo justifica.
-- Roles: usuario maestro (pipeline) y usuario de solo lectura (QueryAPI), ambos en Secrets Manager. El maestro sigue el patrón de la referencia; el de solo lectura se crea con una migración + un secreto nuevo (no existe en la referencia).
+- Extensión `pg_trgm` y función `distancia_m(lat1, lon1, lat2, lon2)` en metros (haversine, `IMMUTABLE`). Sin PostGIS por ahora (se evaluará con el catálogo oficial de barrios).
+- `dim_tipo_inmueble(id, nombre UNIQUE)` con `apartamento`, `apartaestudio`, `casa`, `casa campestre` (los de `common/limpieza.py`).
+- `dim_ubicacion(id, ciudad, barrio NOT NULL DEFAULT '', sector NOT NULL DEFAULT '', UNIQUE (ciudad, barrio))`.
+- `dim_tiempo(id INTEGER yyyymmdd PK, fecha DATE UNIQUE, dia, mes, trimestre, anio, dia_semana)`, precargada 2026–2030.
+- `edificios(id, latitud, longitud, ubicacion_id, direccion, creado_en)`; índice `(latitud, longitud)`.
+- `inmuebles(id, edificio_id NULL, tipo_inmueble_id, operacion CHECK venta/arriendo, ubicacion_id, area_m2, habitaciones, banos, es_nuevo BOOLEAN NOT NULL, creado_en)`; índice `(edificio_id, operacion, tipo_inmueble_id)`.
+- `anuncios_raw(id, portal, listing_id, operacion, inmueble_id, url, imagen_url, titulo, tipo_inmueble_id, ubicacion_id, precio BIGINT, administracion, area_m2, precio_m2, habitaciones, banos, garajes, estrato, latitud, longitud, coordenadas_aproximadas, direccion, direccion_normalizada, es_nuevo, publicado_en DATE, payload JSONB, first_seen DATE, last_seen DATE, scraped_at TIMESTAMPTZ)`, `UNIQUE (portal, listing_id, operacion)`; índices `(inmueble_id)` y GIN `gin_trgm_ops` sobre `direccion_normalizada`.
+- `hecho_publicaciones(anuncio_id, fecha_id, inmueble_id, ubicacion_id, tipo_inmueble_id, operacion, portal, precio, area_m2, precio_m2)`, `PRIMARY KEY (anuncio_id, fecha_id)`; índice `(ubicacion_id, operacion, tipo_inmueble_id, fecha_id)` para la API.
+- Rol `proptech_lectura` (NOLOGIN en la migración, sin contraseña en el repo; la contraseña sale del secreto `ReadOnlyCredentials` al aplicar) con `SELECT` sobre todo `public` y `ALTER DEFAULT PRIVILEGES`.
+- Evaluar particionamiento por mes solo si el volumen lo justifica.
 
 ## Infraestructura (stacks de `infrastructure/`)
 
 - **storage** ✅: bucket `RawListingsBucket` con versionado (versiones viejas expiran a los 30 días), cifrado AES256 y bloqueo de acceso público. Prefijos: `raw/`, `rejected/`, `profiling/`. Publica nombre y ARN en SSM.
 - **queue** ✅: `pages-to-scrape` (`VisibilityTimeout` 360, 6 veces el timeout de PageScraper), `listings-to-persist` (`VisibilityTimeout` 180, retención 14 días) y `validate-and-clean-dlq` (destino `onFailure`); las dos primeras con DLQ (retención 14 días, `maxReceiveCount: 3`). Publica URL, ARN y nombre de cada cola y DLQ en SSM.
-- **rds**: copiar `infrastructure/serverless/rds` de la referencia casi igual: `db.t4g.micro`, 20 GB gp2, Single-AZ, `PubliclyAccessible: true` en la VPC por defecto, `BackupRetentionPeriod: 1`, `DeletionPolicy: Delete`, secreto maestro generado por CloudFormation en Secrets Manager. Cambios: nombre de la base `proptech`, usuario maestro propio, y el secreto de solo lectura.
+- **rds** ✅: copiado de la referencia casi igual: `db.t4g.micro`, 20 GB gp2, Single-AZ, `PubliclyAccessible: true` en la VPC por defecto, `BackupRetentionPeriod: 1`, `DeletionPolicy: Delete`, secreto maestro generado por CloudFormation en Secrets Manager. Cambios: base `proptech`, usuario `proptech_admin`, `StorageEncrypted: true` (sin costo) y un segundo secreto `ReadOnlyCredentials` (usuario `proptech_lectura`). Publica en SSM los ARN y nombres de ambos secretos y el endpoint.
 - **alerts**: tópico SNS con suscripción de correo, alarmas de CloudWatch sobre ambas DLQ, y AWS Budget mensual con el umbral en el gasto real estimado (~$20; el de $1 de la referencia se dispararía siempre por RDS). Se despliega al final.
 
 ## Costos y trampas a evitar
@@ -213,7 +212,7 @@ Propuesta inicial (ajustar al implementar):
 1. `infrastructure/serverless/storage`
 2. `infrastructure/serverless/queue`
 3. `infrastructure/serverless/rds`
-4. Migraciones RDS: `backend/database/rds/migrate.sh` (las ejecuta el desarrollador)
+4. Migraciones RDS con Alembic (las ejecuta el desarrollador)
 5. `backend/serverless/layers`
 6. `backend/serverless/pipeline`
 7. `backend/serverless/api`
@@ -229,9 +228,9 @@ El código del Sprint 1 (commits `a078dca` y `08a203b`: `scrape.py` con Playwrig
 Construido (2026-10-12), con tests (`npm test` en el contenedor de backend):
 
 - Devcontainers y `.envs/` de `backend` e `infrastructure` (copiados de la referencia, `DEPLOY_APP=proptech`). Los `.env` locales están en `.gitignore`.
-- `infrastructure/serverless/storage` y `infrastructure/serverless/queue`.
-- `backend/serverless/layers` (capa `Scraping`: `requests`).
-- `backend/serverless/pipeline`: ListingsFinder + PageScraper + ValidateAndClean con FincaRaíz, Ciencuadras y Metrocuadrado.
+- `infrastructure/serverless/storage`, `queue` y `rds`.
+- `backend/serverless/layers` (capas `Scraping`: `requests`; `Postgresql`: `psycopg2-binary`).
+- `backend/serverless/pipeline`: ListingsFinder + PageScraper + ValidateAndClean + DedupeAndPersist con FincaRaíz, Ciencuadras y Metrocuadrado. Los tests de DedupeAndPersist necesitan psycopg2 (corren en el devcontainer, se saltan sin él).
 - Tests en vivo contra los portales: `npm run test:vivo` (marca `vivo`, no corren con `npm test`).
 - Pendiente: verificar desde una Lambda desplegada que FincaRaíz no bloquea las IPs de AWS (hasta ahora solo probado desde una IP de casa).
 
@@ -245,10 +244,10 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 ## Backlog sugerido (en orden)
 
 1. ~~Montar el monorepo y los devcontainers copiando la referencia; quitar el código viejo.~~ ✅
-2. Stacks `storage` ✅, `queue` ✅ y `rds`.
-3. Migraciones iniciales: `pg_trgm`, `anuncios_raw`, `inmuebles`, estrella, catálogos de ubicación y tipo, rol de solo lectura.
-4. Capas `Scraping` ✅ y `Postgresql`.
-5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. Desplegar y probar desde AWS. Luego DedupeAndPersist.
+2. Stacks `storage` ✅, `queue` ✅ y `rds` ✅.
+3. Migraciones con Alembic (al final): el esquema de "Modelo de datos". Probar `persistencia.py` contra Postgres real.
+4. Capas `Scraping` ✅ y `Postgresql` ✅.
+5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. DedupeAndPersist ✅ (falta probar el SQL). Desplegar y probar desde AWS.
 6. Tests con `pytest` + `moto` por Lambda (fixtures con payloads reales de cada portal).
 7. Stack `api` y la web.
 8. Stack `alerts`.

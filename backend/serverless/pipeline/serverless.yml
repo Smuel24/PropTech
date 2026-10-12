@@ -59,6 +59,9 @@ custom:
       arn: ${ssm:/${env:DEPLOY_APP}-storage/RawListingsBucketArn}
   layers:
     scraping: ${ssm:/${env:DEPLOY_APP}-backend-layers/ScrapingLayerArn}
+    postgresql: ${ssm:/${env:DEPLOY_APP}-backend-layers/PostgresqlLayerArn}
+  secretsManager:
+    rdsCredentials: /${env:DEPLOY_APP}-rds/MasterCredentials
   sqs:
     pagesToScrape:
       url: ${ssm:/${env:DEPLOY_APP}-queue/PagesToScrapeQueueUrl}

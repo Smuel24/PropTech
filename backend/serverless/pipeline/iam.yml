@@ -79,3 +79,32 @@ Resources:
                   - ${self:custom.sqs.listingsToPersist.arn}
                   # El destino onFailure envía con el rol de la Lambda.
                   - ${self:custom.sqs.validateAndCleanDLQ.arn}
+
+  DedupeAndPersistRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ${self:custom.servicePrefix}-DedupeAndPersist
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ${self:custom.servicePrefix}-DedupeAndPersist
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - sqs:ReceiveMessage
+                  - sqs:DeleteMessage
+                  - sqs:GetQueueAttributes
+                Resource: ${self:custom.sqs.listingsToPersist.arn}
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub >-
+                  arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${self:custom.secretsManager.rdsCredentials}-*

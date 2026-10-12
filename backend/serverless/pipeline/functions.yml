@@ -81,3 +81,25 @@ ValidateAndClean:
           - prefix: raw/
           - suffix: .json
         existing: true
+
+DedupeAndPersist:
+  name: ${self:custom.servicePrefix}-DedupeAndPersist
+  handler: src/dedupe_and_persist/handler.handler
+  role: !GetAtt DedupeAndPersistRole.Arn
+  timeout: 30
+  memorySize: 256
+  package:
+    patterns:
+      - ../../src/common/**
+      - ../../src/dedupe_and_persist/**
+  layers:
+    - ${self:custom.layers.postgresql}
+  environment:
+    RDS_CREDENTIALS_SECRET_NAME: ${self:custom.secretsManager.rdsCredentials}
+  events:
+    - sqs:
+        arn: ${self:custom.sqs.listingsToPersist.arn}
+        batchSize: 1
+        # Máximo 2 a la vez: protege las conexiones del db.t4g.micro y deja
+        # que el candado por ciudad resuelva las carreras al deduplicar.
+        maximumConcurrency: 2
