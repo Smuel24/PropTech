@@ -50,6 +50,15 @@ def test_quita_los_datos_del_anunciante(html_metrocuadrado):
     assert 'ventas@ejemplo.com' not in limpios[0]['comment']
 
 
+def test_quita_el_nombre_del_anunciante_anidado_en_data(html_metrocuadrado):
+    anuncio = metrocuadrado.extraer_anuncios(html_metrocuadrado)[0]
+    limpio = metrocuadrado.quitar_pii(anuncio)
+    assert 'mnombrevisitor' not in limpio['data']
+    assert limpio['data']['murldetalle'] == '/proyecto/klint/22274-C0019-04'
+    # El anuncio original no se modifica.
+    assert anuncio['data']['mnombrevisitor'] == 'Vendedor Falso'
+
+
 def test_pagina_sin_initial_results_es_un_error():
     with pytest.raises(metrocuadrado.PaginaInesperadaError):
         metrocuadrado.extraer_anuncios('<html>Incapsula incident</html>')

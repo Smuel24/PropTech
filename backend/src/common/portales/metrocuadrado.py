@@ -25,7 +25,8 @@ OPERACIONES = ['venta', 'arriendo']
 TIPOS = ['apartamentos', 'casas']
 
 CAMPOS_PII = ('contactPhone', 'whatsapp', 'whatsappMessage',
-              'mcontactoinmobiliaria_fijo1', 'mcontactosucursal_celular1')
+              'mcontactoinmobiliaria_fijo1', 'mcontactosucursal_celular1',
+              'data.mnombrevisitor')
 CAMPOS_TEXTO_LIBRE = ('title', 'comment')
 
 _PUSH_RE = re.compile(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)')

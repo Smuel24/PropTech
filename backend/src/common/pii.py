@@ -15,14 +15,24 @@ def ocultar_contactos(texto):
     return _CELULAR_RE.sub(OCULTO, texto)
 
 
+def _borrar(datos, ruta):
+    # Copia cada nivel antes de borrar para no modificar el anuncio original.
+    if ruta[0] not in datos:
+        return
+    if len(ruta) == 1:
+        del datos[ruta[0]]
+    elif isinstance(datos[ruta[0]], dict):
+        datos[ruta[0]] = dict(datos[ruta[0]])
+        _borrar(datos[ruta[0]], ruta[1:])
+
+
 def quitar_pii(anuncio, campos_pii, campos_texto_libre):
     """Quita los campos del anunciante y oculta teléfonos/correos que
-    aparezcan escritos dentro de los campos de texto libre."""
-    limpio = {
-        campo: valor
-        for campo, valor in anuncio.items()
-        if campo not in campos_pii
-    }
+    aparezcan escritos dentro de los campos de texto libre. Un campo anidado
+    se indica con puntos: `data.mnombrevisitor`."""
+    limpio = dict(anuncio)
+    for campo in campos_pii:
+        _borrar(limpio, campo.split('.'))
     for campo in campos_texto_libre:
         if isinstance(limpio.get(campo), str):
             limpio[campo] = ocultar_contactos(limpio[campo])

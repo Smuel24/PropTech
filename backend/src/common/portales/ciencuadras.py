@@ -27,7 +27,8 @@ OPERACIONES = ['venta', 'arriendo']
 # (se descartan casa-lote, casa-campestre, oficina, etc.).
 TIPOS = ('apartamento', 'casa')
 
-CAMPOS_PII = ('userId', 'userName', 'contactWhatsapp', 'realStateEmail')
+CAMPOS_PII = ('userId', 'userName', 'contactPhone', 'contactWhatsapp',
+              'realStateEmail')
 CAMPOS_TEXTO_LIBRE = ()
 
 _LOC_RE = re.compile(r'<loc>\s*([^<\s]+)\s*</loc>')
