@@ -38,3 +38,67 @@ Resources:
       Tier: Standard
       Type: String
       Value: !GetAtt PagesToScrapeDLQ.Arn
+
+  ListingsToPersistQueueUrl:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ListingsToPersistQueueUrl
+      Tier: Standard
+      Type: String
+      Value: !Ref ListingsToPersistQueue
+
+  ListingsToPersistQueueArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ListingsToPersistQueueArn
+      Tier: Standard
+      Type: String
+      Value: !GetAtt ListingsToPersistQueue.Arn
+
+  ListingsToPersistDLQName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ListingsToPersistDLQName
+      Tier: Standard
+      Type: String
+      Value: ${self:custom.queue.listingsToPersist.dlqName.${self:custom.stage}}
+
+  ListingsToPersistDLQUrl:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ListingsToPersistDLQUrl
+      Tier: Standard
+      Type: String
+      Value: !Ref ListingsToPersistDLQ
+
+  ListingsToPersistDLQArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ListingsToPersistDLQArn
+      Tier: Standard
+      Type: String
+      Value: !GetAtt ListingsToPersistDLQ.Arn
+
+  ValidateAndCleanDLQName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ValidateAndCleanDLQName
+      Tier: Standard
+      Type: String
+      Value: ${self:custom.queue.validateAndClean.dlqName.${self:custom.stage}}
+
+  ValidateAndCleanDLQUrl:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ValidateAndCleanDLQUrl
+      Tier: Standard
+      Type: String
+      Value: !Ref ValidateAndCleanDLQ
+
+  ValidateAndCleanDLQArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ValidateAndCleanDLQArn
+      Tier: Standard
+      Type: String
+      Value: !GetAtt ValidateAndCleanDLQ.Arn
