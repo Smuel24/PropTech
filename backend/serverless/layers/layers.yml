@@ -5,3 +5,11 @@ Scraping:
       - '!./**'
       - python/**
   path: ../../src/layers/scraping
+
+Postgresql:
+  name: ${self:custom.servicePrefix}-Postgresql
+  package:
+    patterns:
+      - '!./**'
+      - python/**
+  path: ../../src/layers/postgresql
