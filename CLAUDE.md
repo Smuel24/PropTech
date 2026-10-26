@@ -6,7 +6,7 @@ Proyecto de la materia SI4002 (Universidad EAFIT). Plataforma en AWS que recolec
 
 - Equipo: Samuel Molina Echeverri (Arquitecto de Datos / Pipelines) y David Felipe Rios (Gobernanza y Calidad de Datos / DataOps).
 - Repositorio: https://github.com/Smuel24/PropTech (el profesor, `jurest82`, debe tener acceso de colaborador).
-- Estado: Sprint 1 entregado. Siguiente iteración: construir el pipeline completo descrito aquí.
+- Estado: Sprint 1 entregado. Pipeline (4 Lambdas) desplegado en AWS (confirmado por Samuel el 2026-10-26). Siguiente: QueryAPI y la web.
 
 ## Reglas del curso (no negociables)
 
@@ -238,7 +238,7 @@ Construido (2026-10-12), con tests (`npm test` en el contenedor de backend):
 - `backend/serverless/layers` (capas `Scraping`: `requests`; `Postgresql`: `psycopg2-binary`).
 - `backend/serverless/pipeline`: ListingsFinder + PageScraper + ValidateAndClean + DedupeAndPersist con FincaRaíz, Ciencuadras y Metrocuadrado. Los tests de DedupeAndPersist necesitan psycopg2 (corren en el devcontainer, se saltan sin él).
 - Tests en vivo contra los portales: `npm run test:vivo` (marca `vivo`, no corren con `npm test`).
-- Pendiente: verificar desde una Lambda desplegada que FincaRaíz no bloquea las IPs de AWS (hasta ahora solo probado desde una IP de casa).
+- Pipeline desplegado en AWS (2026-10-26). Sin confirmar: si FincaRaíz bloquea las IPs de AWS (antes solo probado desde una IP de casa), si ya llegaron datos a RDS y si el stack `alerts` está desplegado. Preguntar antes de afirmarlo.
 
 Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Academy, ya vencidas) y `data/` (CSV del Sprint 1). Se pueden borrar.
 
@@ -251,9 +251,9 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 
 1. ~~Montar el monorepo y los devcontainers copiando la referencia; quitar el código viejo.~~ ✅
 2. Stacks `storage` ✅, `queue` ✅ y `rds` ✅.
-3. Migraciones con Alembic ✅ (esquema, índices y vistas de mercado; probadas contra Postgres 18 local). Falta aplicarlas en RDS.
+3. Migraciones con Alembic ✅ (esquema, índices y vistas de mercado; probadas contra Postgres 18 local). Sin confirmar si ya están aplicadas en RDS.
 4. Capas `Scraping` ✅ y `Postgresql` ✅.
-5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. DedupeAndPersist ✅ (batch diario, SQL probado). Desplegar y probar desde AWS.
+5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. DedupeAndPersist ✅ (batch diario, SQL probado). Desplegado en AWS (2026-10-26).
 6. Tests con `pytest` + `moto` por Lambda (fixtures con payloads reales de cada portal).
 7. Stack `api` y la web.
 8. Stack `alerts`.
