@@ -85,7 +85,10 @@ def batch(monkeypatch):
         monkeypatch.setattr(
             handler, 'persistir',
             lambda c, r: guardados.append(r['listing_id']) or (1, 2))
-        yield handler, s3, guardados
+        refrescos = []
+        monkeypatch.setattr(handler, 'refrescar_vistas',
+                            lambda c: refrescos.append(c))
+        yield handler, s3, guardados, refrescos
 
 
 def _limpio(s3, key, *ids):
@@ -102,7 +105,7 @@ def _limpio(s3, key, *ids):
 
 
 def test_batch_carga_solo_la_fecha_pedida_de_todos_los_portales(batch):
-    handler, s3, guardados = batch
+    handler, s3, guardados, refrescos = batch
     _limpio(s3, 'clean/fincaraiz/2026-10-25/venta-medellin/pagina-001.json',
             'f1', 'f2')
     _limpio(
@@ -116,6 +119,7 @@ def test_batch_carga_solo_la_fecha_pedida_de_todos_los_portales(batch):
     }, None)
 
     assert sorted(guardados) == ['c1', 'f1', 'f2']
+    assert len(refrescos) == 1  # vistas de mercado, una vez al final
     assert resumen == {
         'fecha': '2026-10-25',
         'paginas': 2,
@@ -125,7 +129,7 @@ def test_batch_carga_solo_la_fecha_pedida_de_todos_los_portales(batch):
 
 def test_batch_sigue_si_un_anuncio_falla_y_al_final_lanza_error(
         batch, monkeypatch):
-    handler, s3, _ = batch
+    handler, s3, _, refrescos = batch
     _limpio(s3, 'clean/fincaraiz/2026-10-25/venta-medellin/pagina-001.json',
             'malo', 'bueno')
     guardados = []
@@ -142,10 +146,11 @@ def test_batch_sigue_si_un_anuncio_falla_y_al_final_lanza_error(
             'fecha': '2026-10-25'
         }, None)
     assert guardados == ['bueno']
+    assert len(refrescos) == 1  # lo que sí se guardó entra a las vistas
 
 
 def test_batch_sin_fecha_usa_el_dia_de_colombia(batch, monkeypatch):
-    handler, s3, guardados = batch
+    handler, s3, guardados, _ = batch
     _limpio(s3, 'clean/metrocuadrado/2026-10-25/venta-medellin/'
             'pagina-001.json', 'm1')
     monkeypatch.setattr(handler, 'ahora_colombia',
@@ -154,3 +159,16 @@ def test_batch_sin_fecha_usa_el_dia_de_colombia(batch, monkeypatch):
     handler.handler({}, None)
 
     assert guardados == ['m1']
+
+
+def test_batch_sin_datos_del_dia_no_refresca_las_vistas(batch):
+    handler, _, guardados, refrescos = batch
+
+    resumen = handler.handler({
+        'fecha': '2026-10-25'
+    }, None)
+
+    assert guardados == [] and refrescos == []
+    assert resumen == {
+        'fecha': '2026-10-25'
+    }

@@ -22,6 +22,8 @@ CAJA_GRADOS = 0.0003
 TOLERANCIA_AREA = 0.02
 TOLERANCIA_PRECIO = 0.01
 
+VISTAS_MERCADO = ('mv_precio_m2_zona', 'mv_evolucion_mensual')
+
 _FECHA_RE = re.compile(r'^\d{4}-\d{2}-\d{2}')
 
 # Campos que se actualizan cuando el anuncio ya existe.
@@ -59,6 +61,15 @@ def persistir(conexion, registro):
         _guardar_hecho(cursor, registro, anuncio_id, inmueble_id, tipo_id,
                        ubicacion_id)
     return anuncio_id, inmueble_id
+
+
+def refrescar_vistas(conexion):
+    # Vistas materializadas del análisis de mercado (migración 0003): se
+    # recalculan una vez por carga. CONCURRENTLY: la API sigue leyendo la
+    # versión anterior mientras tanto.
+    with conexion, conexion.cursor() as cursor:
+        for vista in VISTAS_MERCADO:
+            cursor.execute(f'REFRESH MATERIALIZED VIEW CONCURRENTLY {vista}')
 
 
 def fecha_id(fecha):

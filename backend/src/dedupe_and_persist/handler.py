@@ -7,7 +7,10 @@ import boto3
 
 from src.common.fechas import ahora_colombia
 from src.common.postgres import get_connection
-from src.dedupe_and_persist.persistencia import persistir
+from src.dedupe_and_persist.persistencia import (
+    persistir,
+    refrescar_vistas,
+)
 
 logger = logging.getLogger()
 logger.setLevel(logging.INFO)
@@ -43,6 +46,11 @@ def handler(event, context):
                                  registro.get('portal'),
                                  registro.get('listing_id'), object_key)
                 conteo['fallidos'] += 1
+
+    # Aunque algunos anuncios fallen, los que sí se guardaron ya cuentan en
+    # las estadísticas de mercado.
+    if conteo['guardados']:
+        refrescar_vistas(get_connection(RDS_CREDENTIALS_SECRET_NAME))
 
     resumen = {
         'fecha': fecha,

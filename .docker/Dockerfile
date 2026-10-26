@@ -73,4 +73,7 @@ USER root
 # boto3 viene incluido en el runtime de Lambda; aquí solo sirve para los tests
 # y el autocompletado. pytest + moto: tests locales sin tocar AWS.
 RUN pip3 install boto3 pytest moto
+# Migraciones de RDS (database/rds/migrate.sh). psycopg2 lo pone la capa
+# Postgresql (entrypoint.sh la instala y la agrega al path de Python).
+RUN pip3 install alembic sqlalchemy
 USER $USER

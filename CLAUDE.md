@@ -57,8 +57,8 @@ backend/
     query_api/
     layers/<nombre>/requirements.txt
   database/rds/
-    # Alembic (decidido 2026-10-12, en vez del yoyo de la referencia).
-    # Se construye al final, junto con CI/CD.
+    # Alembic (decidido 2026-10-12, en vez del yoyo de la referencia):
+    # alembic.ini, env.py, versions/000N_*.py y migrate.sh.
   tests/
 infrastructure/
   serverless/
@@ -123,7 +123,7 @@ El scraping completo de un portal puede tardar mucho más que el límite de 15 m
 - Escribe la plata en `clean/<misma ruta>` como `{fuente, anuncios: [...]}`: cada anuncio limpio con `portal`, `fecha`, `scraped_at`, `fuente_s3_key` y el crudo en `payload`. Se escribe siempre, aunque quede vacía, para que reprocesar con reglas nuevas no deje limpios viejos. Los rechazados van a `rejected/<misma ruta>` con sus motivos. Log JSON con conteos por motivo.
 - En datos reales (413 anuncios, 3 portales, venta/arriendo, Medellín/Envigado) pasan 409.
 
-**4. DedupeAndPersist** — ✅ construido (falta probar el SQL contra Postgres, cuando existan las migraciones)
+**4. DedupeAndPersist** — ✅ construido. SQL probado el 2026-10-26 contra Postgres 18 local con la plata real (1.081 registros, 0 errores, recarga idempotente: mismos conteos; 16 inmuebles fusionados entre portales, 115 edificios con más de un anuncio). Al final del batch refresca las vistas de mercado.
 - Disparador: **batch diario**, EventBridge `cron(0 11 * * ? *)` (6 a. m. Colombia, después del scraping de los 3 portales). Lee todo `clean/<portal>/<fecha>/` (fecha de hoy en Colombia, o `{"fecha": "yyyy-mm-dd"}` a mano para recargar un día). Un anuncio que falla no detiene el resto; al final lanza error si hubo fallos. `maximumRetryAttempts: 0` y destino `onFailure` a `dedupe-and-persist-dlq`. Timeout 900 s. Capa `Postgresql`. Credenciales: secreto maestro por nombre (`common/postgres.py`, reconecta si RDS se reinició, `sslmode=require`). Lógica en `src/dedupe_and_persist/persistencia.py`.
 - **Edificios (decidido 2026-10-12):** en un edificio los apartamentos suelen ser iguales en área, habitaciones y baños, así que esas señales no separan unidades. Por eso los anuncios con coordenadas exactas se agrupan en `edificios` (a menos de 30 m del mismo punto) y **la web muestra el grupo completo** para que el usuario compare; un error de deduplicación nunca esconde un apartamento. Sin coordenadas exactas (`coordenadas_aproximadas`), sin edificio.
 - **Inmueble (deduplicación conservadora):** solo se fusiona con un inmueble existente si es casi seguro: mismo edificio, portal distinto (un portal nunca se fusiona consigo mismo), misma operación y tipo, mismas habitaciones y baños, área ±2%, precio ±1% y **un solo candidato**. Proyectos nuevos (`es_nuevo`) nunca se fusionan. Ante la duda, inmueble nuevo. Las estadísticas usan mediana.
@@ -179,7 +179,7 @@ Reglas de scraping:
 
 ## Modelo de datos (RDS PostgreSQL)
 
-Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque dos motores no se justifican para este volumen. Migraciones con **Alembic** (pendiente, al final). Este es el esquema que `persistencia.py` ya usa, así que las migraciones deben crearlo tal cual:
+Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque dos motores no se justifican para este volumen. Migraciones con **Alembic** en `backend/database/rds/` (`./database/rds/migrate.sh` en el contenedor de backend; `--downgrade [rev]` para revertir). `0001_esquema` crea esto, `0002_indices` los índices y `0003_vistas_mercado` las vistas materializadas:
 
 - Extensión `pg_trgm` y función `distancia_m(lat1, lon1, lat2, lon2)` en metros (haversine, `IMMUTABLE`). Sin PostGIS por ahora (se evaluará con el catálogo oficial de barrios).
 - `dim_tipo_inmueble(id, nombre UNIQUE)` con `apartamento`, `apartaestudio`, `casa`, `casa campestre` (los de `common/limpieza.py`).
@@ -190,6 +190,9 @@ Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque do
 - `anuncios_raw(id, portal, listing_id, operacion, inmueble_id, url, imagen_url, titulo, tipo_inmueble_id, ubicacion_id, precio BIGINT, administracion, area_m2, precio_m2, habitaciones, banos, garajes, estrato, latitud, longitud, coordenadas_aproximadas, direccion, direccion_normalizada, es_nuevo, publicado_en DATE, payload JSONB, first_seen DATE, last_seen DATE, scraped_at TIMESTAMPTZ)`, `UNIQUE (portal, listing_id, operacion)`; índices `(inmueble_id)` y GIN `gin_trgm_ops` sobre `direccion_normalizada`.
 - `hecho_publicaciones(anuncio_id, fecha_id, inmueble_id, ubicacion_id, tipo_inmueble_id, operacion, portal, precio, area_m2, precio_m2)`, `PRIMARY KEY (anuncio_id, fecha_id)`; índice `(ubicacion_id, operacion, tipo_inmueble_id, fecha_id)` para la API.
 - Rol `proptech_lectura` (NOLOGIN en la migración, sin contraseña en el repo; la contraseña sale del secreto `ReadOnlyCredentials` al aplicar) con `SELECT` sobre todo `public` y `ALTER DEFAULT PRIVILEGES`.
+- **Optimizaciones de base de datos** (requisito del curso: al menos 2):
+  1. **Índices** (`0002`): cada uno sirve a una consulta concreta (edificio cercano por caja lat/lon, candidatos por edificio parcial, buscador por zona/operación/tipo/precio, `last_seen`, GIN trigramas en dirección, hecho por zona y fecha).
+  2. **Vistas materializadas** (`0003`) para el análisis de mercado: `mv_precio_m2_zona` (oferta vigente: anuncios vistos en los 30 días anteriores al último día cargado, un precio por inmueble; conteo, promedio, mediana, p25 y p75 por barrio/operación/tipo) y `mv_evolucion_mensual` (desde el hecho + `dim_tiempo`, un valor por inmueble y mes; mediana mensual por barrio). Cuentan inmuebles, no anuncios. Se refrescan con `REFRESH MATERIALIZED VIEW CONCURRENTLY` al final de cada batch (índice único en cada vista), así la API lee filas ya resumidas.
 - Evaluar particionamiento por mes solo si el volumen lo justifica.
 
 ## Infraestructura (stacks de `infrastructure/`)
@@ -247,9 +250,9 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 
 1. ~~Montar el monorepo y los devcontainers copiando la referencia; quitar el código viejo.~~ ✅
 2. Stacks `storage` ✅, `queue` ✅ y `rds` ✅.
-3. Migraciones con Alembic (al final): el esquema de "Modelo de datos". Probar `persistencia.py` contra Postgres real.
+3. Migraciones con Alembic ✅ (esquema, índices y vistas de mercado; probadas contra Postgres 18 local). Falta aplicarlas en RDS.
 4. Capas `Scraping` ✅ y `Postgresql` ✅.
-5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. DedupeAndPersist ✅ (falta probar el SQL). Desplegar y probar desde AWS.
+5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. DedupeAndPersist ✅ (batch diario, SQL probado). Desplegar y probar desde AWS.
 6. Tests con `pytest` + `moto` por Lambda (fixtures con payloads reales de cada portal).
 7. Stack `api` y la web.
 8. Stack `alerts`.
