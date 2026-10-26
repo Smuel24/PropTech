@@ -4,14 +4,18 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import (
     create_engine,
+    make_url,
     pool,
 )
 
 if context.config.config_file_name:
     fileConfig(context.config.config_file_name)
 
-# La arma migrate.sh con las credenciales del secreto maestro.
-DATABASE_URL = os.environ['DATABASE_URL']
+# La arma migrate.sh con las credenciales del secreto maestro. El driver va
+# explícito: desde SQLAlchemy 2.1, "postgresql://" usa psycopg 3, y la capa
+# Postgresql trae psycopg2.
+DATABASE_URL = make_url(
+    os.environ['DATABASE_URL']).set(drivername='postgresql+psycopg2')
 
 if context.is_offline_mode():
     # `alembic upgrade head --sql`: imprime el SQL sin conectarse.
