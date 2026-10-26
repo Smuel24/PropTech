@@ -201,6 +201,8 @@ erDiagram
 
 Las dos vistas cuentan **inmuebles y no anuncios**: el mismo apartamento publicado en 2 portales pesa una sola vez.
 
+**Comparativo antes/después** de las dos optimizaciones, con tiempos y planes de ejecución: [BENCHMARK.md](BENCHMARK.md) (por ejemplo, el buscador de anuncios pasa de ~80 ms a ~0,05 ms con índices, y la evolución mensual de ~2,4 s a ~0,05 ms con la vista materializada).
+
 ---
 
 ## 6. Calidad, pruebas y observabilidad
