@@ -416,12 +416,3 @@ Cuando el pipeline corra a diario, estas métricas salen de AWS. No hay que corr
 | DQS real | Lambda de perfilamiento (pendiente), resultados en `profiling/` |
 
 ---
-
-## 9. Pendientes de gobernanza
-
-- **Catálogo oficial de barrios.** Hoy el barrio se normaliza como texto. Sin catálogo cerrado, el mismo barrio escrito de dos formas cuenta como dos zonas, y esto afecta la consistencia.
-- **Lambda de perfilamiento** (`backend/serverless/profiling`). Debe calcular el DQS sobre los datos reales y compararlo con el sintético.
-- **Leer los términos de uso** de los 3 portales y documentarlos junto al `robots.txt` (revisado el 2026-10-12).
-- **Stack `alerts`.** Mientras no esté desplegado, las DLQ no avisan por correo y hay que revisarlas a mano.
-- **Política de privacidad** antes del registro de usuarios con Cognito (fase 2). Ese módulo sí guardará datos personales (el `sub` de Cognito, favoritos y alertas).
-- **Retención del bronce.** Hoy es indefinida. Evaluar si conviene expirar `raw/` después de un tiempo, ya que la plata y el `payload` de RDS guardan lo necesario.
