@@ -14,27 +14,19 @@ Resources:
         deadLetterTargetArn: !GetAtt PagesToScrapeDLQ.Arn
         maxReceiveCount: ${self:custom.queue.pagesToScrape.maxReceiveCount}
 
-  ListingsToPersistDLQ:
-    Type: AWS::SQS::Queue
-    Properties:
-      QueueName: ${self:custom.queue.listingsToPersist.dlqName.${self:custom.stage}}
-      MessageRetentionPeriod: 1209600 # 14 days
-
-  ListingsToPersistQueue:
-    Type: AWS::SQS::Queue
-    Properties:
-      QueueName: ${self:custom.queue.listingsToPersist.name.${self:custom.stage}}
-      VisibilityTimeout: ${self:custom.queue.listingsToPersist.visibilityTimeout}
-      # 14 días: si RDS está apagado, los anuncios esperan aquí.
-      MessageRetentionPeriod: 1209600
-      RedrivePolicy:
-        deadLetterTargetArn: !GetAtt ListingsToPersistDLQ.Arn
-        maxReceiveCount: ${self:custom.queue.listingsToPersist.maxReceiveCount}
-
   # Destino onFailure de ValidateAndClean. Se invoca de forma asíncrona (evento
   # S3): si falla 3 veces, el evento llega aquí en vez de perderse.
   ValidateAndCleanDLQ:
     Type: AWS::SQS::Queue
     Properties:
       QueueName: ${self:custom.queue.validateAndClean.dlqName.${self:custom.stage}}
+      MessageRetentionPeriod: 1209600 # 14 days
+
+  # Destino onFailure de DedupeAndPersist (batch diario disparado por
+  # EventBridge, invocación asíncrona): si la corrida falla, el evento queda
+  # aquí y la alarma avisa. Los datos no se pierden: siguen en clean/.
+  DedupeAndPersistDLQ:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: ${self:custom.queue.dedupeAndPersist.dlqName.${self:custom.stage}}
       MessageRetentionPeriod: 1209600 # 14 days

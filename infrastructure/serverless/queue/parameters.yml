@@ -39,46 +39,6 @@ Resources:
       Type: String
       Value: !GetAtt PagesToScrapeDLQ.Arn
 
-  ListingsToPersistQueueUrl:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub /${AWS::StackName}/ListingsToPersistQueueUrl
-      Tier: Standard
-      Type: String
-      Value: !Ref ListingsToPersistQueue
-
-  ListingsToPersistQueueArn:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub /${AWS::StackName}/ListingsToPersistQueueArn
-      Tier: Standard
-      Type: String
-      Value: !GetAtt ListingsToPersistQueue.Arn
-
-  ListingsToPersistDLQName:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub /${AWS::StackName}/ListingsToPersistDLQName
-      Tier: Standard
-      Type: String
-      Value: ${self:custom.queue.listingsToPersist.dlqName.${self:custom.stage}}
-
-  ListingsToPersistDLQUrl:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub /${AWS::StackName}/ListingsToPersistDLQUrl
-      Tier: Standard
-      Type: String
-      Value: !Ref ListingsToPersistDLQ
-
-  ListingsToPersistDLQArn:
-    Type: AWS::SSM::Parameter
-    Properties:
-      Name: !Sub /${AWS::StackName}/ListingsToPersistDLQArn
-      Tier: Standard
-      Type: String
-      Value: !GetAtt ListingsToPersistDLQ.Arn
-
   ValidateAndCleanDLQName:
     Type: AWS::SSM::Parameter
     Properties:
@@ -102,3 +62,27 @@ Resources:
       Tier: Standard
       Type: String
       Value: !GetAtt ValidateAndCleanDLQ.Arn
+
+  DedupeAndPersistDLQName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/DedupeAndPersistDLQName
+      Tier: Standard
+      Type: String
+      Value: ${self:custom.queue.dedupeAndPersist.dlqName.${self:custom.stage}}
+
+  DedupeAndPersistDLQUrl:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/DedupeAndPersistDLQUrl
+      Tier: Standard
+      Type: String
+      Value: !Ref DedupeAndPersistDLQ
+
+  DedupeAndPersistDLQArn:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/DedupeAndPersistDLQArn
+      Tier: Standard
+      Type: String
+      Value: !GetAtt DedupeAndPersistDLQ.Arn

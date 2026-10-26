@@ -1,6 +1,5 @@
 import json
 import logging
-import os
 from collections import Counter
 from urllib.parse import unquote_plus
 
@@ -13,13 +12,10 @@ logger = logging.getLogger()
 logger.setLevel(logging.INFO)
 
 s3_client = boto3.client('s3')
-sqs_client = boto3.client('sqs')
-
-LISTINGS_TO_PERSIST_QUEUE_URL = os.environ['LISTINGS_TO_PERSIST_QUEUE_URL']
 
 RAW_PREFIX = 'raw/'
+CLEAN_PREFIX = 'clean/'
 REJECTED_PREFIX = 'rejected/'
-SQS_BATCH_SIZE = 10
 
 
 def handler(event, context):
@@ -61,14 +57,22 @@ def _procesar_pagina(bucket_name, object_key):
                 'fuente_s3_key':
                     object_key,
                 **registro,
-                # El crudo viaja para guardarse en anuncios_raw.payload.
+                # El crudo va junto para guardarse en anuncios_raw.payload.
                 'payload':
                     anuncio,
             })
 
-    _encolar(limpios)
+    # Plata: se escribe siempre, aunque quede vacía, para que reprocesar una
+    # página con reglas nuevas no deje limpios viejos en clean/.
+    _guardar(bucket_name, CLEAN_PREFIX, object_key, {
+        'fuente': object_key,
+        'anuncios': limpios,
+    })
     if rechazados:
-        _guardar_rechazados(bucket_name, object_key, rechazados)
+        _guardar(bucket_name, REJECTED_PREFIX, object_key, {
+            'fuente': object_key,
+            'rechazados': rechazados,
+        })
 
     # Log estructurado: se puede filtrar en CloudWatch Logs Insights.
     logger.info(
@@ -86,32 +90,11 @@ def _fecha(object_key):
     return object_key.split('/')[2]
 
 
-def _encolar(registros):
-    for inicio in range(0, len(registros), SQS_BATCH_SIZE):
-        lote = registros[inicio:inicio + SQS_BATCH_SIZE]
-        respuesta = sqs_client.send_message_batch(
-            QueueUrl=LISTINGS_TO_PERSIST_QUEUE_URL,
-            Entries=[{
-                'Id': str(i),
-                'MessageBody': json.dumps(r, ensure_ascii=False),
-            } for i, r in enumerate(lote)],
-        )
-        # send_message_batch no lanza error si fallan algunos mensajes.
-        if respuesta.get('Failed'):
-            raise RuntimeError(f"SQS rechazó {len(respuesta['Failed'])} "
-                               f"mensajes: {respuesta['Failed']}")
-
-
-def _guardar_rechazados(bucket_name, object_key, rechazados):
-    # Misma ruta que el crudo, bajo rejected/: reprocesar sobrescribe.
-    key = REJECTED_PREFIX + object_key.removeprefix(RAW_PREFIX)
+def _guardar(bucket_name, prefijo, object_key, cuerpo):
+    # Misma ruta que el crudo bajo otro prefijo: reprocesar sobrescribe.
     s3_client.put_object(
         Bucket=bucket_name,
-        Key=key,
-        Body=json.dumps({
-            'fuente': object_key,
-            'rechazados': rechazados,
-        },
-                        ensure_ascii=False).encode('utf-8'),
+        Key=prefijo + object_key.removeprefix(RAW_PREFIX),
+        Body=json.dumps(cuerpo, ensure_ascii=False).encode('utf-8'),
         ContentType='application/json',
     )

@@ -79,11 +79,11 @@ EventBridge (1 regla diaria por portal)
   -> ListingsFinder (Lambda)            cuenta las páginas de cada búsqueda
   -> SQS pages-to-scrape (+DLQ)         un mensaje por PÁGINA de resultados
   -> PageScraper (Lambda)               baja la página, quita PII, guarda JSON
-  -> S3 raw/<portal>/<yyyy-mm-dd>/<operacion>-<tipo>-<ciudad>/pagina-NNN.json
+  -> S3 raw/<portal>/<yyyy-mm-dd>/<operacion>-<tipo>-<ciudad>/pagina-NNN.json   BRONCE
   -> ValidateAndClean (Lambda, evento S3 ObjectCreated, con DLQ de fallos)
-  -> SQS listings-to-persist (+DLQ)
-  -> DedupeAndPersist (Lambda)          dedup difusa + upsert
-  -> RDS PostgreSQL                     anuncios_raw (JSONB) + modelo estrella
+  -> S3 clean/<misma ruta> (+ rejected/<misma ruta>)                            PLATA
+  -> DedupeAndPersist (Lambda batch, EventBridge diario 6 a. m., con DLQ)  dedup + upsert
+  -> RDS PostgreSQL                     anuncios_raw (JSONB) + modelo estrella  ORO
   -> QueryAPI (API Gateway + Lambda)    solo lectura
   -> Web (EC2 con nginx; fase posterior)
 Transversal: CloudWatch alarmas sobre las DLQ -> SNS email; AWS Budget; Secrets Manager + SSM.
@@ -92,6 +92,8 @@ Transversal: CloudWatch alarmas sobre las DLQ -> SNS email; AWS Budget; Secrets 
 ### Por qué está partido así
 
 El scraping completo de un portal puede tardar mucho más que el límite de 15 minutos de Lambda. Por eso se usa el mismo patrón del pipeline batch del profesor (`SplitAndEnqueue -> SQS -> ValidateAndPersist`): cada Lambda hace un trabajo pequeño y encola el resto. Ninguna ejecución individual dura más de unos segundos o pocos minutos. Además, el patrón del curso exige una cola con DLQ delante de cada Lambda que escribe, para no perder registros.
+
+**Capas medallion (decidido 2026-10-25):** bronce (`raw/`, el crudo sin PII), plata (`clean/`, lo limpio en JSON) y oro (RDS). Entre plata y oro **no hay cola**: S3 ya es el buffer durable (sin límite de 14 días) y no hay afán de tiempo real, así que la carga a RDS es un **batch diario** con una sola conexión (sin carreras ni presión sobre el `db.t4g.micro`). Si falla, se recarga el día desde `clean/` (upsert idempotente).
 
 **La cola lleva páginas, no anuncios** (decidido 2026-10-12): la página de resultados de FincaRaíz ya trae cada anuncio completo (precio, área, dirección, latitud/longitud, estrato, habitaciones). Bajar el detalle de cada anuncio serían ~20 veces más peticiones al portal, más riesgo de bloqueo y una Lambda más, sin datos nuevos. Un "detalle por anuncio" solo se agrega para un portal cuyos resultados no traigan los datos.
 
@@ -118,14 +120,14 @@ El scraping completo de un portal puede tardar mucho más que el límite de 15 m
 - La operación sale de la **búsqueda**: hay anuncios "Venta y Arriendo" / "Arriendo o venta" y se toma el precio que corresponde. Ojo Ciencuadras: en anuncios solo de venta `rentPrice` repite la administración.
 - Rechaza (motivos): `sin_id`, `operacion_no_coincide`, `tipo_fuera_de_catalogo`, `ciudad_fuera_de_alcance`, `precio_invalido`, `area_invalida` (fuera de 10–10.000 m²), `precio_m2_fuera_de_rango` (venta 0,8–40 M; arriendo 8 mil–300 mil COP/m² al mes; calibrado con datos reales del 2026-10-12), `error_de_mapeo`. Datos sospechosos que no invalidan el anuncio (estrato fuera de 1–6, coordenadas fuera del Valle de Aburrá) se vacían.
 - Genera `precio_m2` y `direccion_normalizada` (minúsculas, sin tildes, `cl/cll` -> `calle`, `cra/kr` -> `carrera`, `tv` -> `transversal`, `no/nro` -> `#`).
-- Envía cada anuncio limpio (con el crudo en `payload`, máx. ~19 KB) a `listings-to-persist` con `send_message_batch`. Los rechazados van a `rejected/<misma ruta>` con sus motivos. Log JSON con conteos por motivo.
+- Escribe la plata en `clean/<misma ruta>` como `{fuente, anuncios: [...]}`: cada anuncio limpio con `portal`, `fecha`, `scraped_at`, `fuente_s3_key` y el crudo en `payload`. Se escribe siempre, aunque quede vacía, para que reprocesar con reglas nuevas no deje limpios viejos. Los rechazados van a `rejected/<misma ruta>` con sus motivos. Log JSON con conteos por motivo.
 - En datos reales (413 anuncios, 3 portales, venta/arriendo, Medellín/Envigado) pasan 409.
 
 **4. DedupeAndPersist** — ✅ construido (falta probar el SQL contra Postgres, cuando existan las migraciones)
-- Disparador: SQS `listings-to-persist`, `batchSize: 1`, `maximumConcurrency: 2`. Timeout 30 s. Capa `Postgresql`. Credenciales: secreto maestro por nombre (`common/postgres.py`, reconecta si RDS se reinició, `sslmode=require`). Lógica en `src/dedupe_and_persist/persistencia.py`.
+- Disparador: **batch diario**, EventBridge `cron(0 11 * * ? *)` (6 a. m. Colombia, después del scraping de los 3 portales). Lee todo `clean/<portal>/<fecha>/` (fecha de hoy en Colombia, o `{"fecha": "yyyy-mm-dd"}` a mano para recargar un día). Un anuncio que falla no detiene el resto; al final lanza error si hubo fallos. `maximumRetryAttempts: 0` y destino `onFailure` a `dedupe-and-persist-dlq`. Timeout 900 s. Capa `Postgresql`. Credenciales: secreto maestro por nombre (`common/postgres.py`, reconecta si RDS se reinició, `sslmode=require`). Lógica en `src/dedupe_and_persist/persistencia.py`.
 - **Edificios (decidido 2026-10-12):** en un edificio los apartamentos suelen ser iguales en área, habitaciones y baños, así que esas señales no separan unidades. Por eso los anuncios con coordenadas exactas se agrupan en `edificios` (a menos de 30 m del mismo punto) y **la web muestra el grupo completo** para que el usuario compare; un error de deduplicación nunca esconde un apartamento. Sin coordenadas exactas (`coordenadas_aproximadas`), sin edificio.
 - **Inmueble (deduplicación conservadora):** solo se fusiona con un inmueble existente si es casi seguro: mismo edificio, portal distinto (un portal nunca se fusiona consigo mismo), misma operación y tipo, mismas habitaciones y baños, área ±2%, precio ±1% y **un solo candidato**. Proyectos nuevos (`es_nuevo`) nunca se fusionan. Ante la duda, inmueble nuevo. Las estadísticas usan mediana.
-- Concurrencia: `pg_advisory_xact_lock(hashtext(ciudad))` durante la búsqueda e inserción de edificio/inmueble.
+- Concurrencia: `pg_advisory_xact_lock(hashtext(ciudad))` durante la búsqueda e inserción de edificio/inmueble (con el batch hay una sola ejecución, pero protege si se corre a mano mientras corre la programada).
 - Upsert idempotente en `anuncios_raw` por `(portal, listing_id, operacion)`: la operación va en la llave porque un anuncio "Venta y Arriendo" sale en las dos búsquedas con precios distintos. `first_seen`/`last_seen` con LEAST/GREATEST; un mensaje viejo reprocesado no pisa datos más nuevos (compara `scraped_at`). Un anuncio ya visto se queda en su inmueble.
 - Hecho: un snapshot por anuncio por día, `UNIQUE (anuncio_id, fecha_id)`.
 
@@ -192,8 +194,8 @@ Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque do
 
 ## Infraestructura (stacks de `infrastructure/`)
 
-- **storage** ✅: bucket `RawListingsBucket` con versionado (versiones viejas expiran a los 30 días), cifrado AES256 y bloqueo de acceso público. Prefijos: `raw/`, `rejected/`, `profiling/`. Publica nombre y ARN en SSM.
-- **queue** ✅: `pages-to-scrape` (`VisibilityTimeout` 360, 6 veces el timeout de PageScraper), `listings-to-persist` (`VisibilityTimeout` 180, retención 14 días) y `validate-and-clean-dlq` (destino `onFailure`); las dos primeras con DLQ (retención 14 días, `maxReceiveCount: 3`). Publica URL, ARN y nombre de cada cola y DLQ en SSM.
+- **storage** ✅: bucket `RawListingsBucket` con versionado (versiones viejas expiran a los 30 días), cifrado AES256 y bloqueo de acceso público. Prefijos: `raw/` (bronce), `clean/` (plata), `rejected/`, `profiling/`. Publica nombre y ARN en SSM.
+- **queue** ✅: `pages-to-scrape` (`VisibilityTimeout` 360, 6 veces el timeout de PageScraper) con su DLQ (retención 14 días, `maxReceiveCount: 3`), y las DLQ de destino `onFailure` `validate-and-clean-dlq` y `dedupe-and-persist-dlq`. Publica URL, ARN y nombre de cada cola y DLQ en SSM. (`listings-to-persist` se eliminó el 2026-10-25 al pasar a batch.)
 - **rds** ✅: copiado de la referencia casi igual: `db.t4g.micro`, 20 GB gp2, Single-AZ, `PubliclyAccessible: true` en la VPC por defecto, `BackupRetentionPeriod: 1`, `DeletionPolicy: Delete`, secreto maestro generado por CloudFormation en Secrets Manager. Cambios: base `proptech`, usuario `proptech_admin`, `StorageEncrypted: true` (sin costo) y un segundo secreto `ReadOnlyCredentials` (usuario `proptech_lectura`). Publica en SSM los ARN y nombres de ambos secretos y el endpoint.
 - **alerts**: tópico SNS con suscripción de correo, alarmas de CloudWatch sobre ambas DLQ, y AWS Budget mensual con el umbral en el gasto real estimado (~$20; el de $1 de la referencia se dispararía siempre por RDS). Se despliega al final.
 

@@ -55,20 +55,13 @@ custom:
       # que un mensaje no se vuelva visible mientras la Lambda aún lo procesa.
       visibilityTimeout: 360
       maxReceiveCount: 3
-    listingsToPersist:
-      name:
-        dev: ${env:DEPLOY_APP}-listings-to-persist-${self:custom.stage}-${self:custom.developer}
-        test: ${env:DEPLOY_APP}-listings-to-persist-${self:custom.stage}
-        prod: ${env:DEPLOY_APP}-listings-to-persist-${self:custom.stage}
-      dlqName:
-        dev: ${env:DEPLOY_APP}-listings-to-persist-dlq-${self:custom.stage}-${self:custom.developer}
-        test: ${env:DEPLOY_APP}-listings-to-persist-dlq-${self:custom.stage}
-        prod: ${env:DEPLOY_APP}-listings-to-persist-dlq-${self:custom.stage}
-      # 6 veces el timeout de DedupeAndPersist (30 s).
-      visibilityTimeout: 180
-      maxReceiveCount: 3
     validateAndClean:
       dlqName:
         dev: ${env:DEPLOY_APP}-validate-and-clean-dlq-${self:custom.stage}-${self:custom.developer}
         test: ${env:DEPLOY_APP}-validate-and-clean-dlq-${self:custom.stage}
         prod: ${env:DEPLOY_APP}-validate-and-clean-dlq-${self:custom.stage}
+    dedupeAndPersist:
+      dlqName:
+        dev: ${env:DEPLOY_APP}-dedupe-and-persist-dlq-${self:custom.stage}-${self:custom.developer}
+        test: ${env:DEPLOY_APP}-dedupe-and-persist-dlq-${self:custom.stage}
+        prod: ${env:DEPLOY_APP}-dedupe-and-persist-dlq-${self:custom.stage}

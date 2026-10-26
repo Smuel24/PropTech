@@ -66,8 +66,6 @@ ValidateAndClean:
       - ../../src/common/**
       - ../../src/validate_and_clean/**
   # Solo usa boto3 (viene en el runtime): no necesita capas.
-  environment:
-    LISTINGS_TO_PERSIST_QUEUE_URL: ${self:custom.sqs.listingsToPersist.url}
   # El evento S3 invoca de forma asíncrona: AWS reintenta 2 veces y, si sigue
   # fallando, manda el evento a esta cola en vez de perderlo.
   maximumRetryAttempts: 2
@@ -86,7 +84,9 @@ DedupeAndPersist:
   name: ${self:custom.servicePrefix}-DedupeAndPersist
   handler: src/dedupe_and_persist/handler.handler
   role: !GetAtt DedupeAndPersistRole.Arn
-  timeout: 30
+  # Carga del día completo (~10 mil anuncios con los topes normales) con una
+  # sola conexión; 15 min es el máximo de Lambda y deja margen de sobra.
+  timeout: 900
   memorySize: 256
   package:
     patterns:
@@ -95,11 +95,15 @@ DedupeAndPersist:
   layers:
     - ${self:custom.layers.postgresql}
   environment:
+    RAW_LISTINGS_BUCKET_NAME: ${self:custom.s3.rawListingsBucket.name}
     RDS_CREDENTIALS_SECRET_NAME: ${self:custom.secretsManager.rdsCredentials}
+  # Sin reintentos: si falla se revisa y se recarga el día a mano
+  # ({"fecha": "yyyy-mm-dd"}); el evento fallido queda en la DLQ.
+  maximumRetryAttempts: 0
+  destinations:
+    onFailure: ${self:custom.sqs.dedupeAndPersistDLQ.arn}
   events:
-    - sqs:
-        arn: ${self:custom.sqs.listingsToPersist.arn}
-        batchSize: 1
-        # Máximo 2 a la vez: protege las conexiones del db.t4g.micro y deja
-        # que el candado por ciudad resuelva las carreras al deduplicar.
-        maximumConcurrency: 2
+    # 11:00 UTC = 6:00 a. m. en Colombia, cuando ya terminó el scraping de
+    # los 3 portales (2, 3 y 4 a. m.).
+    - schedule:
+        rate: cron(0 11 * * ? *)

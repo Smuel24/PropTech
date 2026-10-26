@@ -72,13 +72,13 @@ Resources:
                 Resource: ${self:custom.s3.rawListingsBucket.arn}/raw/*
               - Effect: Allow
                 Action: s3:PutObject
-                Resource: ${self:custom.s3.rawListingsBucket.arn}/rejected/*
-              - Effect: Allow
-                Action: sqs:SendMessage
                 Resource:
-                  - ${self:custom.sqs.listingsToPersist.arn}
-                  # El destino onFailure envía con el rol de la Lambda.
-                  - ${self:custom.sqs.validateAndCleanDLQ.arn}
+                  - ${self:custom.s3.rawListingsBucket.arn}/clean/*
+                  - ${self:custom.s3.rawListingsBucket.arn}/rejected/*
+              - Effect: Allow
+                # El destino onFailure envía con el rol de la Lambda.
+                Action: sqs:SendMessage
+                Resource: ${self:custom.sqs.validateAndCleanDLQ.arn}
 
   DedupeAndPersistRole:
     Type: AWS::IAM::Role
@@ -99,11 +99,17 @@ Resources:
             Version: '2012-10-17'
             Statement:
               - Effect: Allow
-                Action:
-                  - sqs:ReceiveMessage
-                  - sqs:DeleteMessage
-                  - sqs:GetQueueAttributes
-                Resource: ${self:custom.sqs.listingsToPersist.arn}
+                Action: s3:ListBucket
+                Resource: ${self:custom.s3.rawListingsBucket.arn}
+                Condition:
+                  StringLike:
+                    s3:prefix: clean/*
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: ${self:custom.s3.rawListingsBucket.arn}/clean/*
+              - Effect: Allow
+                Action: sqs:SendMessage
+                Resource: ${self:custom.sqs.dedupeAndPersistDLQ.arn}
               - Effect: Allow
                 Action: secretsmanager:GetSecretValue
                 Resource: !Sub >-
