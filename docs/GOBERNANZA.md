@@ -19,7 +19,7 @@ La fuente de verdad es el código. Si este documento y el código no coinciden, 
 ## 1. Principios
 
 1. **Datos personales fuera desde el primer paso.** La PII del anunciante se borra en PageScraper, antes de escribir nada en S3. Ninguna capa guarda nombres, teléfonos ni correos (Ley 1581 de 2012).
-2. **Nada se pierde en silencio.** Un anuncio inválido va a `rejected/` con sus motivos. Una página o un batch que falla termina en una DLQ, y la DLQ dispara una alarma.
+2. **Nada se pierde en silencio.** Un anuncio inválido va a `rejected/` con sus motivos. Una página o un batch que falla termina en una DLQ, y la DLQ dispara una alarma por correo (stack `alerts`, pendiente).
 3. **Todo se puede reprocesar.** Las llaves de S3 son determinísticas y la carga a RDS es un upsert, así que correr dos veces el mismo día no duplica nada.
 4. **Ante la duda, no fusionar.** La deduplicación solo une dos anuncios cuando es casi seguro que son el mismo inmueble. Un duplicado sobrante desvía un poco la estadística; una fusión equivocada esconde un apartamento.
 5. **Mínimo privilegio.** Cada Lambda tiene su propio rol y la API lee con un usuario de solo lectura.
@@ -38,8 +38,8 @@ Basado en `infrastructure/serverless/{storage,queue,rds}` y en las migraciones d
 | Anuncios limpios | Plata | `s3://<bucket>/clean/<misma ruta>` | JSON `{fuente, anuncios[]}` | ValidateAndClean | DedupeAndPersist | Diaria | Indefinida; versiones viejas 30 días | No |
 | Anuncios rechazados | Plata (cuarentena) | `s3://<bucket>/rejected/<misma ruta>` | JSON `{fuente, rechazados[{motivos, anuncio}]}` | ValidateAndClean | Equipo (revisión manual) | Diaria | Indefinida; versiones viejas 30 días | No |
 | Resultados de perfilamiento | Transversal | `s3://<bucket>/profiling/` | JSON | Lambda de perfilamiento (pendiente) | Equipo | Pendiente | Indefinida | No |
-| Modelo analítico | Oro | RDS PostgreSQL, base `proptech`, esquema `public` | Tablas (estrella + JSONB) | DedupeAndPersist | QueryAPI | Diaria, 6 a. m. Colombia | Mientras exista la instancia | No |
-| Vistas de mercado | Oro | `mv_precio_m2_zona`, `mv_evolucion_mensual` | Vistas materializadas | `REFRESH` al final de DedupeAndPersist | QueryAPI | Diaria | Se recalculan en cada carga | No |
+| Modelo analítico | Oro | RDS PostgreSQL, base `proptech`, esquema `public` | Tablas (estrella + JSONB) | DedupeAndPersist | QueryAPI (pendiente) | Diaria, 6 a. m. Colombia | Mientras exista la instancia | No |
+| Vistas de mercado | Oro | `mv_precio_m2_zona`, `mv_evolucion_mensual` | Vistas materializadas | `REFRESH` al final de DedupeAndPersist | QueryAPI (pendiente) | Diaria | Se recalculan en cada carga | No |
 
 El bucket tiene versionado, cifrado AES256 y todo el acceso público bloqueado. La instancia de RDS tiene `StorageEncrypted: true`.
 
@@ -47,7 +47,7 @@ El bucket tiene versionado, cifrado AES256 y todo el acceso público bloqueado. 
 
 | Cola | Contenido | Retención | Qué significa un mensaje ahí |
 |---|---|---|---|
-| `pages-to-scrape` | `{portal, busqueda, pagina, fecha}`, una página por mensaje | Por defecto de SQS | Trabajo pendiente de PageScraper |
+| `pages-to-scrape` | `{portal, busqueda, pagina, fecha}`, una página por mensaje | 4 días (valor por defecto de SQS) | Trabajo pendiente de PageScraper |
 | `pages-to-scrape-dlq` | El mismo mensaje, tras 3 intentos fallidos | 14 días | Página bloqueada o con un formato que el sitio cambió |
 | `validate-and-clean-dlq` | El evento S3 que falló (destino `onFailure`) | 14 días | No se pudo leer o escribir una página de bronce |
 | `dedupe-and-persist-dlq` | El evento del batch que falló (destino `onFailure`) | 14 días | Uno o más anuncios del día no llegaron a RDS |
@@ -61,7 +61,7 @@ También hacen parte del catálogo, porque deciden quién puede leer qué.
 | Secreto (Secrets Manager) | Usuario | Lo usa | Permisos |
 |---|---|---|---|
 | `/proptech-rds/MasterCredentials` | `proptech_admin` | DedupeAndPersist, migraciones de Alembic | Dueño del esquema |
-| `/proptech-rds/ReadOnlyCredentials` | `proptech_lectura` | QueryAPI | `SELECT` sobre `public`, incluidas las tablas futuras (`ALTER DEFAULT PRIVILEGES`) |
+| `/proptech-rds/ReadOnlyCredentials` | `proptech_lectura` | QueryAPI (pendiente) | `SELECT` sobre `public`, incluidas las tablas futuras (`ALTER DEFAULT PRIVILEGES`) |
 
 Los nombres y ARN se publican en SSM para que los otros stacks los resuelvan sin copiarlos.
 
@@ -226,8 +226,8 @@ El diagrama completo de la arquitectura está en [`ARQUITECTURA.md`](ARQUITECTUR
 
 ### Roles
 
-- **Arquitecto de Datos / Pipelines** (Samuel Molina Echeverri): diseña y construye la infraestructura, las Lambdas y el modelo de datos.
-- **Gobernanza y Calidad de Datos / DataOps** (David Felipe Rios): define las reglas de calidad y de privacidad, mantiene este documento, vigila las DLQ, los costos y el perfilamiento.
+- **Arquitecto de Datos / Pipelines** (Samuel Molina Echeverri): diseña, construye y despliega la infraestructura, las Lambdas y el modelo de datos. Responde por la construcción, no por la operación ni por la gobernanza.
+- **Gobernanza y Calidad de Datos / DataOps** (David Felipe Rios): define las reglas de calidad y de privacidad, aprueba los cambios que las afectan, opera el pipeline (DLQ, reprocesos, costos), hace el perfilamiento y mantiene este documento.
 - **Docente** (`jurest82`): revisa las entregas y fija las reglas del curso.
 - **Usuario de la web**: comprador o arrendatario que consulta las estadísticas.
 
@@ -235,7 +235,7 @@ Los portales son la fuente de los datos, pero no participan en el proceso. Por e
 
 | Actividad | Arquitecto de Datos | Gobernanza y Calidad | Docente | Usuario |
 |---|---|---|---|---|
-| Elegir portales y revisar `robots.txt` y términos de uso | R | A | I | |
+| Elegir portales y revisar `robots.txt` y términos de uso | C | R, A | I | |
 | Construir y mantener los adaptadores de cada portal | R, A | C | | |
 | Definir qué campos son PII y cómo se borran | C | R, A | I | |
 | Implementar el borrado de PII (`pii.py`) | R | A | | |
@@ -243,16 +243,16 @@ Los portales son la fuente de los datos, pero no participan en el proceso. Por e
 | Implementar `limpieza.py` y sus tests | R | A | | |
 | Definir los criterios de deduplicación | R, A | C | | |
 | Diseñar el modelo de datos y las migraciones | R, A | C | I | |
-| Aprobar cambios al esquema de RDS | R | A | I | |
+| Aprobar cambios al esquema de RDS | C | R, A | I | |
 | Desplegar los stacks y aplicar las migraciones | R, A | C | | |
-| Revisar las DLQ, `rejected/` y las alarmas | C | R, A | | |
-| Reprocesar un día (bronce → plata → oro) | R | A | | |
+| Revisar las DLQ, `rejected/` y las alarmas | I | R, A | | |
+| Reprocesar un día (bronce → plata → oro) | C | R, A | | |
 | Vigilar costos y el AWS Budget | I | R, A | | |
-| Perfilamiento de calidad y cálculo del DQS | C | R, A | I | |
+| Perfilamiento de calidad y cálculo del DQS | I | R, A | I | |
 | Mantener el diccionario, el catálogo y el linaje | C | R, A | I | |
-| Dar el acceso de solo lectura a la API | R | A | | |
+| Dar el acceso de solo lectura a la API | C | R, A | | |
 | Consultar las estadísticas en la web | | | | R, A |
-| Responder a una fuga de datos o a un reclamo de un portal | R | A | I | I |
+| Responder a una fuga de datos o a un reclamo de un portal | C | R, A | I | I |
 | Revisar y calificar las entregas | I | I | R, A | |
 
 R: responsable (hace el trabajo). A: aprobador (rinde cuentas, uno por actividad). C: consultado. I: informado.
@@ -261,13 +261,13 @@ R: responsable (hace el trabajo). A: aprobador (rinde cuentas, uno por actividad
 
 ## 6. Reglas de calidad implementadas
 
-Las reglas viven en el código. Aquí se resumen agrupadas por dimensión de calidad, las mismas 5 dimensiones del perfilamiento del Sprint 1, y para cada una se indica dónde está implementada y qué test la cubre.
+Las reglas viven en el código. Aquí se resumen por etapa del pipeline, cada una con su dimensión de calidad (las mismas 5 del perfilamiento del Sprint 1) y el archivo donde está implementada. La sección 6.5 dice qué tests las cubren.
 
 ### 6.1 En la extracción (PageScraper)
 
 | Regla | Dimensión | Dónde | Efecto |
 |---|---|---|---|
-| La página debe traer el JSON embebido (`__NEXT_DATA__`, `result-state` o `initialResults`) | Completitud | `portales/*.py` (`PaginaInesperadaError`) | Error → 3 reintentos → `pages-to-scrape-dlq`. Detecta bloqueos y cambios del sitio |
+| La página debe traer el JSON embebido (`__NEXT_DATA__`, `result-state` o `initialResults`) | Completitud | `portales/*.py` (`PaginaInesperadaError`) | Error → hasta 3 intentos → `pages-to-scrape-dlq`. Detecta bloqueos y cambios del sitio |
 | Una página sin anuncios no se guarda | Validez | `page_scraper/handler.py` | Warning en el log. Pasa cuando el portal tiene menos páginas de las que se encolaron |
 | PII borrada antes de escribir | Privacidad | `common/pii.py` y `CAMPOS_PII` de cada portal | Ver sección 7 |
 | Llave S3 determinística | Unicidad | `page_scraper/handler.py` | Reprocesar sobrescribe y no duplica |
@@ -331,7 +331,7 @@ Un anuncio puede tener varios motivos a la vez y todos quedan registrados.
 
 ### 6.5 Cobertura de tests
 
-`npm test` en el contenedor de backend (97 tests, `pytest` + `moto`):
+`npm test` en el contenedor de backend (`pytest` + `moto`):
 
 | Archivo | Qué verifica |
 |---|---|
@@ -369,7 +369,7 @@ Las direcciones y coordenadas son del inmueble, no de una persona, y son públic
 | ListingsFinder | Enviar mensajes a `pages-to-scrape` | Tocar S3 ni RDS |
 | PageScraper | Leer su cola; escribir en `raw/` | Leer S3; escribir fuera de `raw/` |
 | ValidateAndClean | Leer `raw/`; escribir en `clean/` y `rejected/`; enviar a su DLQ | Tocar RDS |
-| DedupeAndPersist | Listar el bucket; leer `clean/`; leer el secreto maestro; enviar a su DLQ | Escribir en S3 |
+| DedupeAndPersist | Listar y leer `clean/`; leer el secreto maestro; enviar a su DLQ | Escribir en S3 |
 | QueryAPI (pendiente) | Leer el secreto de solo lectura; `SELECT` en RDS | Escribir en RDS |
 
 Los roles están en `backend/serverless/pipeline/iam.yml`, uno por Lambda. RDS es público (el patrón del curso, para no pagar un NAT Gateway) y lo protegen el usuario y la contraseña de Secrets Manager con `sslmode=require`.
@@ -387,7 +387,7 @@ Los roles están en `backend/serverless/pipeline/iam.yml`, uno por Lambda. RDS e
 | Anuncios en RDS | 1.078 |
 | Inmuebles después de deduplicar | 1.062 (16 fusionados entre portales, 1,5 %) |
 | Edificios | 793 (115 con más de un anuncio) |
-| Prueba previa de limpieza (2026-10-12) | 409 de 413 anuncios válidos (99,0 %) |
+| Prueba previa de limpieza (413 anuncios, 3 portales) | 409 válidos (99,0 %) |
 
 ### 8.2 Perfilamiento del Sprint 1 (dataset sintético)
 
