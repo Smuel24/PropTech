@@ -12,7 +12,6 @@ La fuente de verdad es el código. Si este documento y el código no coinciden, 
 - [6. Reglas de calidad implementadas](#6-reglas-de-calidad-implementadas)
 - [7. Privacidad y control de acceso](#7-privacidad-y-control-de-acceso)
 - [8. Métricas de calidad](#8-métricas-de-calidad)
-- [9. Pendientes de gobernanza](#9-pendientes-de-gobernanza)
 
 ---
 
@@ -415,4 +414,3 @@ Cuando el pipeline corra a diario, estas métricas salen de AWS. No hay que corr
 | Completitud por campo | `count(campo) / count(*)` en `anuncios_raw` (estrato, coordenadas, barrio...) |
 | DQS real | Lambda de perfilamiento (pendiente), resultados en `profiling/` |
 
----
