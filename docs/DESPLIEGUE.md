@@ -49,7 +49,7 @@ Están en `.gitignore` y **nunca se suben**. Hay tres carpetas `.envs/`:
 | `infrastructure/.envs/config.env` | `DEVELOPER`, `DEFAULT_VPC_ID`, `DEFAULT_VPC_SUBNET_IDS` y, para el stack alerts (pendiente), `ALERTS_EMAIL` |
 | `backend/.envs/config.env` | `DEVELOPER` |
 
-- **`DEVELOPER`** es tu correo sin el dominio (por ejemplo `samumoe2401`). Se agrega a los nombres de los recursos para que dos desarrolladores no choquen.
+- **`DEVELOPER`** es tu correo sin el dominio (por ejemplo `samumoe2401`). Se agrega a los nombres de los recursos para que dos desarrolladores no choquen. **Máximo 10 caracteres**: va en el nombre del bucket de despliegue (`us-east-1.cfn.<servicio>.proptech.dev.<DEVELOPER>.deploys`) y AWS no acepta nombres de bucket de más de 63. Si tu correo es más largo, usa una versión corta (por ejemplo `davidfra`).
 - **`DEFAULT_VPC_ID`** está en **VPC → Your VPCs**: es la que dice *Default VPC = Yes*, en `us-east-1`.
 - **`DEFAULT_VPC_SUBNET_IDS`** son al menos 2 subnets de esa VPC, separadas por coma y sin espacios. Usa las de `us-east-1a`, `1b` o `1c`, porque la `1e` no ofrece muchos tipos de instancia.
 
@@ -247,6 +247,7 @@ El bucket tiene versionado: CloudFormation no lo borra si tiene contenido. Antes
 | `El token '&&' no es un separador de instrucciones válido` | Corriste un comando de bash en PowerShell | Entra antes al contenedor con `docker exec -it ... bash` |
 | `... is not authorized to perform: s3:CreateBucket` / `cloudformation:DescribeStacks` | El usuario de IAM no tiene permisos | Asígnale **AdministratorAccess** en IAM → Users → Permissions |
 | `Export with name sls-storage-dev-ServerlessDeploymentBucketName is already exported by stack ...` | En la cuenta hay otro proyecto con servicios de los mismos nombres (por ejemplo, el del curso) | Borra los stacks del otro proyecto o renombra las exportaciones |
+| `Configuration error at 'provider.deploymentBucket.name': must NOT have more than 63 characters` | `DEVELOPER` demasiado largo | Usa uno de 10 caracteres o menos en `.envs/config.env` y recrea el contenedor |
 | `Cannot resolve '${ssm:/proptech-.../...}'` | Te saltaste un stack anterior | Respeta el orden de la sección 4 |
 | `ModuleNotFoundError: No module named 'psycopg'` en las migraciones | Versión vieja de `env.py` (SQLAlchemy 2.1 usa psycopg 3 por defecto) | Actualiza el repo: `env.py` usa `postgresql+psycopg2` |
 | `alembic: command not found` | La imagen de backend es anterior a Alembic | `docker compose -f backend/.docker/docker-compose.yml up -d --build --force-recreate` y luego `entrypoint.sh` |
