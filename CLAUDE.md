@@ -29,7 +29,8 @@ Lo que sí existe y se copia: devcontainers, `.envs/`, `architecture.js`, stacks
 
 ## Cómo trabajar en este repositorio
 
-- **Claude nunca ejecuta despliegues** (`serverless deploy`, `./deploy.sh`), `git push`, migraciones contra la base desplegada ni otros comandos que cambien estado en AWS. Escribe el código, da el comando exacto y deja que el desarrollador lo ejecute. Diagnósticos de solo lectura (`serverless print`, `serverless package`, `cfn-lint`) sí están permitidos.
+- **Claude nunca ejecuta despliegues** (`serverless deploy`, `./deploy.sh`), migraciones contra la base desplegada ni otros comandos que cambien estado en AWS. Escribe el código, da el comando exacto y deja que el desarrollador lo ejecute. Diagnósticos de solo lectura (`serverless print`, `serverless package`, `cfn-lint`, consultas `SELECT`) sí están permitidos.
+- **`git commit` y `git push origin main` sí los hace Claude** (autorizado por Samuel el 2026-10-26), revisando antes que no se suba ninguna credencial (el repo es público).
 - **El objetivo es aprender**: ir paso a paso, un stack o una Lambda a la vez, explicar el porqué de cada decisión y esperar confirmación antes del siguiente paso. El profesor es un ejemplo, no una camisa de fuerza: se puede salir de su patrón si la decisión se justifica.
 - Igual que en el proyecto del profesor, cada subproyecto (`backend`, `infrastructure`, `frontend`) tiene su devcontainer, `docker-compose.yml`, `entrypoint.sh` y `.envs/` (`aws.env`, `sls.env`, `config.env`). Copiar esa configuración del repo de referencia.
 - Variables de entorno clave: `DEPLOY_APP=proptech`, `DEVELOPER` (usuario del correo sin dominio, evita colisiones de nombres en dev), `SERVERLESS_ACCESS_KEY` (licencia del CLI, sin `org:`/`app:` en los `serverless.yml`), credenciales AWS, `ALERTS_EMAIL`, `DEFAULT_VPC_ID`, `DEFAULT_VPC_SUBNET_IDS`.
