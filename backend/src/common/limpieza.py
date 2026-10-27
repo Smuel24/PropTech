@@ -93,6 +93,16 @@ def _barrio(texto, ciudad):
     return llave.title()
 
 
+def _titulo(tipo, operacion, barrio, ciudad):
+    # Ciencuadras no trae título en sus datos: se arma como lo muestra su
+    # web ("Apartamento en venta en Laureles") para que la tarjeta no quede
+    # vacía.
+    lugar = barrio or ciudad
+    if not tipo or not lugar:
+        return None
+    return f'{tipo.capitalize()} en {operacion} en {lugar}'
+
+
 def _entero(valor, minimo, maximo):
     try:
         numero = int(float(valor))
@@ -166,8 +176,7 @@ def limpiar(mapeado, operacion):
             mapeado.get('url_anuncio'),
         'imagen_url':
             mapeado.get('imagen_url'),
-        'titulo':
-            mapeado.get('titulo'),
+        'titulo': (mapeado.get('titulo') or '').strip() or None,
         'operacion':
             operacion,
         'tipo_inmueble':
@@ -210,4 +219,7 @@ def limpiar(mapeado, operacion):
         'publicado_en':
             mapeado.get('publicado_en'),
     }
+    if not registro['titulo']:
+        registro['titulo'] = _titulo(tipo, operacion, registro['barrio'],
+                                     ciudad)
     return registro, motivos

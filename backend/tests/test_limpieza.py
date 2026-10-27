@@ -90,6 +90,30 @@ def test_anuncio_de_venta_y_arriendo_usa_el_precio_de_la_busqueda():
     assert arriendo['precio'] == 4_000_000
 
 
+def test_titulo_del_portal_se_conserva():
+    registro, _ = limpiar(_con(titulo='Apto con vista'), 'venta')
+    assert registro['titulo'] == 'Apto con vista'
+
+
+@pytest.mark.parametrize('cambios,operacion,esperado', [
+    ({}, 'venta', 'Apartamento en venta en Los Balsos 2'),
+    ({
+        'titulo': '  '
+    }, 'venta', 'Apartamento en venta en Los Balsos 2'),
+    ({
+        'operaciones': 'Venta y Arriendo',
+        'precio_arriendo': 4_000_000
+    }, 'arriendo', 'Apartamento en arriendo en Los Balsos 2'),
+    ({
+        'barrio': 'NA'
+    }, 'venta', 'Apartamento en venta en Medellín'),
+])
+def test_sin_titulo_se_genera(cambios, operacion, esperado):
+    # Ciencuadras no trae título.
+    registro, _ = limpiar(_con(**cambios), operacion)
+    assert registro['titulo'] == esperado
+
+
 def test_operacion_distinta_a_la_busqueda_se_rechaza():
     _, motivos = limpiar(_con(operaciones='Arriendo'), 'venta')
     assert 'operacion_no_coincide' in motivos
