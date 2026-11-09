@@ -1,0 +1,28 @@
+ProfileData:
+  name: ${self:custom.servicePrefix}-ProfileData
+  handler: src/profile_data/handler.handler
+  role: !GetAtt ProfileDataRole.Arn
+  # Lee la plata de un día (~10 mil anuncios con los topes normales).
+  timeout: 300
+  memorySize: 512
+  # Sin reintentos: se puede volver a perfilar un día a mano.
+  maximumRetryAttempts: 0
+  package:
+    patterns:
+      - ../../src/common/**
+      - ../../src/profile_data/**
+  layers:
+    - ${self:custom.layers.postgresql}
+  environment:
+    RAW_LISTINGS_BUCKET_NAME: ${self:custom.s3.rawListingsBucket.name}
+    READONLY_CREDENTIALS_SECRET_NAME: ${self:custom.secretsManager.readonlyCredentials}
+    PESO_COMPLETITUD: ${self:custom.calidad.pesosDqs.completitud}
+    PESO_VALIDEZ: ${self:custom.calidad.pesosDqs.validez}
+    PESO_EXACTITUD: ${self:custom.calidad.pesosDqs.exactitud}
+    PESO_UNICIDAD: ${self:custom.calidad.pesosDqs.unicidad}
+    PESO_CONSISTENCIA: ${self:custom.calidad.pesosDqs.consistencia}
+  events:
+    # 12:00 UTC = 7:00 a. m. en Colombia: una hora después de
+    # DedupeAndPersist (6 a. m.), cuando el oro del día ya está cargado.
+    - schedule:
+        rate: cron(0 12 * * ? *)

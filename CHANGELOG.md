@@ -18,10 +18,12 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
   - Web en HTML/CSS/JS sin framework: precio/m² por barrio, evolución mensual, comparador de 2 a 5 barrios y buscador agrupado por edificio, con modo oscuro
 - Subproyecto `infrastructure`:
   - Stack `alerts`: tópico SNS con suscripción por correo (`ALERTS_EMAIL`), alarmas de CloudWatch sobre las DLQ `pages-to-scrape-dlq`, `validate-and-clean-dlq` y `dedupe-and-persist-dlq` y sobre la métrica `Errors` de ListingsFinder, y AWS Budget mensual de $20 que mide el gasto sin restar los créditos (`IncludeCredit: false`), con aviso al 80 % y al 100 % real y al 100 % proyectado
+  - Alarmas de datos frescos `<portal>-sin-anuncios` (`alerts`): avisan por correo si un portal trae 0 anuncios limpios en el día o si ProfileData no corre (`TreatMissingData: breaching`)
 - Subproyecto `backend`:
   - Parámetro SSM `ListingsFinderLambdaName`, que lee el stack `alerts` (`pipeline`)
   - Título generado cuando el portal no lo trae (Ciencuadras): "Apartamento en venta en Laureles" (`limpieza.py`)
   - QueryAPI: API Gateway REST con `/zonas/precio-m2`, `/zonas/{barrio}/evolucion`, `/comparar` (métricas y evolución de 2 a 5 barrios) y `/anuncios` (100 por página), con el usuario de solo lectura, SQL con parámetros, `statement_timeout` y URL publicada en SSM (`api`)
+  - ProfileData: perfilamiento diario de calidad (7 a. m. Colombia) con completitud, validez, exactitud, unicidad, consistencia y DQS ponderado; informe en `profiling/<fecha>.json` y métricas `AnunciosLimpios`, `TasaRechazo` y `DQS` en CloudWatch (`profiling`)
 
 ### Corregido
 

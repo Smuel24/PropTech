@@ -6,7 +6,7 @@ Proyecto de la materia SI4002 (Universidad EAFIT). Plataforma en AWS que recolec
 
 - Equipo: Samuel Molina Echeverri (Arquitecto de Datos / Pipelines) y David Felipe Rios (Gobernanza y Calidad de Datos / DataOps).
 - Repositorio: https://github.com/Smuel24/PropTech (el profesor, `jurest82`, debe tener acceso de colaborador).
-- Estado: Sprint 1 entregado. Pipeline (4 Lambdas) desplegado en AWS (confirmado por Samuel el 2026-10-26). QueryAPI y web construidas (2026-11-08), falta desplegarlas. Siguiente: DataOps (perfilamiento, CI).
+- Estado: Sprint 1 entregado. Pipeline (4 Lambdas) desplegado en AWS (confirmado por Samuel el 2026-10-26). QueryAPI, web, CI y perfilamiento construidos (2026-11-08); falta desplegar api, profiling, web y alerts.
 
 ## Reglas del curso (no negociables)
 
@@ -48,7 +48,7 @@ backend/
     layers/       # Scraping (requests), Postgresql (psycopg2-binary)
     pipeline/     # ListingsFinder, PageScraper, ValidateAndClean, DedupeAndPersist
     api/          # QueryAPI (API Gateway REST + Lambda)
-    profiling/    # (pendiente) Lambda de perfilamiento de calidad de datos
+    profiling/    # ProfileData: calidad de datos diaria (DQS) -> s3 profiling/ + métricas
   src/
     common/       # compartido: http.py, pii.py, fechas.py, portales/, postgres.py...
     listings_finder/
@@ -205,7 +205,7 @@ Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque do
 - **storage** ✅: bucket `RawListingsBucket` con versionado (versiones viejas expiran a los 30 días), cifrado AES256 y bloqueo de acceso público. Prefijos: `raw/` (bronce), `clean/` (plata), `rejected/`, `profiling/`. Publica nombre y ARN en SSM.
 - **queue** ✅: `pages-to-scrape` (`VisibilityTimeout` 360, 6 veces el timeout de PageScraper) con su DLQ (retención 14 días, `maxReceiveCount: 3`), y las DLQ de destino `onFailure` `validate-and-clean-dlq` y `dedupe-and-persist-dlq`. Publica URL, ARN y nombre de cada cola y DLQ en SSM. (`listings-to-persist` se eliminó el 2026-10-25 al pasar a batch.)
 - **rds** ✅: copiado de la referencia casi igual: `db.t4g.micro`, 20 GB gp2, Single-AZ, `PubliclyAccessible: true` en la VPC por defecto, `BackupRetentionPeriod: 1`, `DeletionPolicy: Delete`, secreto maestro generado por CloudFormation en Secrets Manager. Cambios: base `proptech`, usuario `proptech_admin`, `StorageEncrypted: true` (sin costo) y un segundo secreto `ReadOnlyCredentials` (usuario `proptech_lectura`). Publica en SSM los ARN y nombres de ambos secretos y el endpoint.
-- **alerts** 🛠️ (construido 2026-11-08, falta desplegar): tópico SNS con suscripción de correo (hay que confirmarla desde el correo), alarmas de CloudWatch sobre las 3 DLQ y sobre la métrica `Errors` de ListingsFinder (no tiene DLQ; su nombre lo publica el stack `pipeline` en `/proptech-backend-pipeline/ListingsFinderLambdaName`), y AWS Budget mensual de $20 (`custom.budget.amountUsd`; el de $1 de la referencia se dispararía siempre por RDS) con aviso al 80 % y 100 % real y 100 % proyectado. `IncludeCredit: false`: con créditos el gasto neto se ve en ~$0 y nunca avisaría. Subir a ~30 con la web en EC2. Se despliega al final.
+- **alerts** 🛠️ (construido 2026-11-08, falta desplegar): tópico SNS con suscripción de correo (hay que confirmarla desde el correo), alarmas de CloudWatch sobre las 3 DLQ y sobre la métrica `Errors` de ListingsFinder (no tiene DLQ; su nombre lo publica el stack `pipeline` en `/proptech-backend-pipeline/ListingsFinderLambdaName`), 3 alarmas de datos frescos (`<portal>-sin-anuncios`) sobre la métrica `AnunciosLimpios` que publica ProfileData (`PropTech/Calidad`, `Minimum` < 1 en 1 día, `TreatMissingData: breaching`: avisan si un portal trae 0 anuncios limpios o si ProfileData no corre; por eso `profiling` se despliega antes), y AWS Budget mensual de $20 (`custom.budget.amountUsd`; el de $1 de la referencia se dispararía siempre por RDS) con aviso al 80 % y 100 % real y 100 % proyectado. `IncludeCredit: false`: con créditos el gasto neto se ve en ~$0 y nunca avisaría. Subir a ~30 con la web en EC2. Se despliega al final.
 
 ## Costos y trampas a evitar
 
@@ -225,7 +225,7 @@ Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque do
 4. Migraciones RDS con Alembic (las ejecuta el desarrollador)
 5. `backend/serverless/layers`
 6. `backend/serverless/pipeline`
-7. `backend/serverless/api`
+7. `backend/serverless/api` y `backend/serverless/profiling`
 8. `frontend/serverless/web` y luego `frontend/publish.sh`
 9. `infrastructure/serverless/alerts` (al final, igual que en la referencia)
 
@@ -248,7 +248,7 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 
 ### Pendientes de Sprint 1 que siguen vigentes
 
-- Scripts de perfilamiento (`generador_dataset_inmuebles.py`, dataset sintético de 1.820 anuncios, 3 portales, semilla fija; `perfilamiento_inmuebles.py`, 5 dimensiones de calidad, DQS y EDA; resultados en `perfilamiento_resultados.json`). No están en este repo. Corrieron en local, lo que viola la regla del curso: convertirlos en una Lambda (`backend/serverless/profiling`) que lea de S3 o RDS y escriba resultados en `s3://.../profiling/`.
+- Scripts de perfilamiento (`generador_dataset_inmuebles.py`, dataset sintético de 1.820 anuncios, 3 portales, semilla fija; `perfilamiento_inmuebles.py`, 5 dimensiones de calidad, DQS y EDA; resultados en `perfilamiento_resultados.json`). No están en este repo. Corrieron en local, lo que viola la regla del curso: convertirlos en una Lambda (`backend/serverless/profiling`) que lea de S3 o RDS y escriba resultados en `s3://.../profiling/`. ✅ Hecho (2026-11-08): `ProfileData` (`src/profile_data/`; fórmulas en `calidad.py`, sin AWS), diaria a las 7 a. m. Colombia (después de DedupeAndPersist), `{"fecha": "yyyy-mm-dd"}` a mano. Lee `clean/` y `rejected/` del día y RDS con el usuario de solo lectura; escribe `profiling/<fecha>.json` y publica en CloudWatch (`PropTech/Calidad`) `AnunciosLimpios` y `TasaRechazo` por portal y `DQS`. Dimensiones con datos reales: completitud = promedio del % lleno de 11 campos opcionales (barrio, estrato, habitaciones, baños, garajes, coordenadas exactas, dirección, título, foto, administración, fecha de publicación); validez = limpios ÷ (limpios + rechazados); exactitud = % de precio/m² no atípico (IQR × 3, `quantiles(method='inclusive')`, por operación); unicidad = inmuebles distintos ÷ anuncios del día (`hecho_publicaciones`); consistencia = % de edificios con varios anuncios que coinciden en el barrio. DQS = promedio ponderado (completitud 0,25, validez 0,25, exactitud 0,20, unicidad 0,15, consistencia 0,15, en `custom.calidad.pesosDqs`); si falta una dimensión su peso se reparte. Con los números del Sprint 1 esos pesos dan 86,8, no 87,1: los pesos originales no quedaron documentados, confirmarlos con David.
 - Resultados del perfilamiento (dataset sintético): completitud 91,7%, unicidad 80,2% (19,78% de anuncios repetidos entre portales), validez 90,2%, consistencia 63,6%, exactitud 98,7%; DQS global 87,1/100. Los retos principales son la deduplicación entre portales y la normalización de texto.
 
 ## Backlog sugerido (en orden)
@@ -261,7 +261,7 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 6. Tests con `pytest` + `moto` por Lambda (fixtures con payloads reales de cada portal).
 7. Stack `api` ✅ y la web ✅ (construidos y probados en local; falta desplegar).
 8. Stack `alerts` 🛠️ (construido; falta desplegarlo y confirmar la suscripción de correo).
-9. Lambda de perfilamiento sobre datos reales; comparar el DQS real contra el sintético.
+9. Lambda de perfilamiento sobre datos reales ✅ (construida 2026-11-08, falta desplegar); comparar el DQS real contra el sintético (pendiente: necesita la primera corrida en AWS).
 10. Diagrama de arquitectura en `docs/` (con `diagrams`, como `docs/architecture.py` de la referencia) y READMEs por subproyecto con orden de despliegue y variables de entorno.
 11. CI en GitHub Actions (formato, lint y tests) ✅ (2026-11-08).
 

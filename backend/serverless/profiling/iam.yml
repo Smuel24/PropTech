@@ -1,0 +1,51 @@
+Resources:
+  ProfileDataRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ${self:custom.servicePrefix}-ProfileData
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: ${self:custom.servicePrefix}-ProfileData
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Listar solo la plata y los rechazados.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: ${self:custom.s3.rawListingsBucket.arn}
+                Condition:
+                  StringLike:
+                    s3:prefix:
+                      - clean/*
+                      - rejected/*
+              # Leerlos (el bronce, raw/, no lo necesita).
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource:
+                  - ${self:custom.s3.rawListingsBucket.arn}/clean/*
+                  - ${self:custom.s3.rawListingsBucket.arn}/rejected/*
+              # Escribir solo el informe.
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: ${self:custom.s3.rawListingsBucket.arn}/profiling/*
+              # PutMetricData no se puede limitar por ARN: se limita al
+              # namespace propio con una condición.
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: '*'
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: PropTech/Calidad
+              # Solo el secreto de solo lectura, nunca el maestro.
+              - Effect: Allow
+                Action: secretsmanager:GetSecretValue
+                Resource: !Sub >-
+                  arn:aws:secretsmanager:${AWS::Region}:${AWS::AccountId}:secret:${self:custom.secretsManager.readonlyCredentials}-*

@@ -90,4 +90,4 @@ El detalle de cada paso, con los comandos exactos, está en [`docs/DESPLIEGUE.md
 
 ## Estado
 
-Sprint 2: la captura, la limpieza y el almacenamiento están construidos, desplegados y corriendo a diario. Para el Sprint Final ya están construidos y probados en local el consumo de datos (QueryAPI y la web en EC2 con nginx) y las alarmas con el Budget; falta desplegarlos. Quedan de DataOps el perfilamiento de calidad y la CI.
+Sprint 2: la captura, la limpieza y el almacenamiento están construidos, desplegados y corriendo a diario. Para el Sprint Final ya están construidos y probados en local el consumo de datos (QueryAPI y la web en EC2 con nginx) y las alarmas con el Budget; falta desplegarlos. De DataOps ya están la CI (GitHub Actions) y el perfilamiento diario de calidad con alarmas de datos frescos; falta desplegarlo y comparar el DQS real contra el del Sprint 1.

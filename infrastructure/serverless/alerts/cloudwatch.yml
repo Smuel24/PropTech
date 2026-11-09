@@ -94,3 +94,64 @@ Resources:
       TreatMissingData: notBreaching
       AlarmActions:
         - !Ref AlertsTopic
+
+  # Datos frescos: ProfileData publica cada día cuántos anuncios limpios
+  # trajo cada portal. Si un portal trae 0 (cambió su página o bloqueó a
+  # AWS) ninguna Lambda falla, pero esta alarma avisa. Sin dato en el día
+  # (ProfileData no corrió) también avisa: TreatMissingData breaching.
+  FincaraizFreshnessAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ${self:custom.servicePrefix}-fincaraiz-sin-anuncios-${self:custom.stage}
+      AlarmDescription: FincaRaíz no trajo anuncios limpios hoy (o ProfileData no corrió)
+      Namespace: PropTech/Calidad
+      MetricName: AnunciosLimpios
+      Dimensions:
+        - Name: Portal
+          Value: fincaraiz
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  CiencuadrasFreshnessAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ${self:custom.servicePrefix}-ciencuadras-sin-anuncios-${self:custom.stage}
+      AlarmDescription: Ciencuadras no trajo anuncios limpios hoy (o ProfileData no corrió)
+      Namespace: PropTech/Calidad
+      MetricName: AnunciosLimpios
+      Dimensions:
+        - Name: Portal
+          Value: ciencuadras
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref AlertsTopic
+
+  MetrocuadradoFreshnessAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: ${self:custom.servicePrefix}-metrocuadrado-sin-anuncios-${self:custom.stage}
+      AlarmDescription: Metrocuadrado no trajo anuncios limpios hoy (o ProfileData no corrió)
+      Namespace: PropTech/Calidad
+      MetricName: AnunciosLimpios
+      Dimensions:
+        - Name: Portal
+          Value: metrocuadrado
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - !Ref AlertsTopic

@@ -1,0 +1,74 @@
+service: backend-profiling
+frameworkVersion: '^4.6.2'
+configValidationMode: error
+
+provider:
+  name: aws
+  stage: dev
+  region: us-east-1
+  runtime: python3.13
+  architecture: ${file(../architecture.js):get}
+  stackName: ${env:DEPLOY_APP}-${self:service}
+  deploymentBucket:
+    name: ${self:custom.s3.deploymentBucketName.${self:custom.stage}}
+
+package:
+  individually: true
+  patterns:
+    - '!./**'
+
+resources:
+  - ${file(iam.yml)}
+
+functions: ${file(functions.yml)}
+
+plugins:
+  - serverless-deployment-bucket
+  - '@serverless/safeguards-plugin'
+
+custom:
+  stage: ${opt:stage, self:provider.stage}
+  safeguards:
+    - safeguard: framework-version
+      enforcementLevel: warning
+      config: ${self:frameworkVersion}
+    - safeguard: allowed-regions
+      enforcementLevel: error
+      config:
+        - ${self:provider.region}
+    - safeguard: allowed-function-names
+      enforcementLevel: warning
+      config: ${self:custom.servicePrefix}-${FUNCTION}
+    - safeguard: no-wild-iam-role-statements
+      enforcementLevel: warning
+    - safeguard: allowed-stages
+      enforcementLevel: error
+      config:
+        - dev
+        - test
+        - prod
+  servicePrefix: ${env:DEPLOY_APP}-${self:service}
+  developer: ${env:DEVELOPER}
+  s3:
+    deploymentBucketName:
+      dev: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.${self:custom.developer}.deploys
+      test: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.deploys
+      prod: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.deploys
+    rawListingsBucket:
+      name: ${ssm:/${env:DEPLOY_APP}-storage/RawListingsBucketName}
+      arn: ${ssm:/${env:DEPLOY_APP}-storage/RawListingsBucketArn}
+  layers:
+    postgresql: ${ssm:/${env:DEPLOY_APP}-backend-layers/PostgresqlLayerArn}
+  secretsManager:
+    # Solo lectura: el perfilamiento mide, nunca escribe en la base.
+    readonlyCredentials: /${env:DEPLOY_APP}-rds/ReadOnlyCredentials
+  calidad:
+    # Pesos del DQS (deben sumar 1). Con los números del Sprint 1 dan 86,8
+    # (el informe reportó 87,1 con pesos que no quedaron documentados).
+    # Se ajustan aquí sin tocar código.
+    pesosDqs:
+      completitud: 0.25
+      validez: 0.25
+      exactitud: 0.20
+      unicidad: 0.15
+      consistencia: 0.15

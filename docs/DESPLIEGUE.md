@@ -115,6 +115,7 @@ cd /app/infrastructure/serverless/rds     && serverless deploy   # 10–15 min
 cd /app/backend/serverless/layers   && serverless deploy
 cd /app/backend/serverless/pipeline && serverless deploy
 cd /app/backend/serverless/api      && serverless deploy   # QueryAPI
+cd /app/backend/serverless/profiling && serverless deploy  # perfilamiento de calidad (antes que alerts)
 ```
 
 Las dos advertencias del Safeguard `no-wild-iam-role-statements` vienen de un permiso que Serverless genera solo para el evento S3 con `existing: true`. Son esperadas.
@@ -171,7 +172,12 @@ Para entrar a la consola del servidor no hay SSH (el puerto 22 está cerrado): *
 
 ### 4.5 Alertas, en el contenedor `PropTechInfrastructure` (al final)
 
-Va de último porque lee de SSM los nombres de las DLQ (stack `queue`) y de ListingsFinder (stack `pipeline`).
+Va de último porque lee de SSM los nombres de las DLQ (stack `queue`) y de ListingsFinder (stack `pipeline`), y porque sus alarmas de **datos frescos** (`<portal>-sin-anuncios`) esperan la métrica que publica ProfileData (stack `profiling`) cada día a las 7 a. m.: si un portal trae 0 anuncios limpios, o si ProfileData no corre, llega un correo. El día en que se despliegan pueden sonar una vez, hasta que ProfileData corra por primera vez; para no esperar, se puede correr a mano:
+
+```bash
+aws lambda invoke --function-name proptech-backend-profiling-ProfileData /dev/stdout
+aws s3 cp s3://$(aws ssm get-parameter --name /proptech-storage/RawListingsBucketName --query Parameter.Value --output text)/profiling/$(TZ=America/Bogota date +%F).json -   # el informe del día
+```
 
 ```bash
 cd /app/infrastructure/serverless/alerts && serverless deploy
@@ -311,6 +317,7 @@ cd /app/infrastructure/serverless/alerts && serverless remove
 # PropTechFrontend (antes, vaciar el bucket proptech-web-assets-* desde la consola de S3)
 cd /app/frontend/serverless/web && serverless remove
 # PropTechBackend
+cd /app/backend/serverless/profiling && serverless remove
 cd /app/backend/serverless/api      && serverless remove
 cd /app/backend/serverless/pipeline && serverless remove
 cd /app/backend/serverless/layers   && serverless remove

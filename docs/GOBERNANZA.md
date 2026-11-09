@@ -36,9 +36,9 @@ Basado en `infrastructure/serverless/{storage,queue,rds}` y en las migraciones d
 | Páginas crudas | Bronce | `s3://<bucket>/raw/<portal>/<fecha>/<busqueda>/pagina-NNN.json` | JSON, una página de resultados | PageScraper | ValidateAndClean | Diaria por portal | Indefinida; versiones viejas 30 días | No, se quita antes de escribir |
 | Anuncios limpios | Plata | `s3://<bucket>/clean/<misma ruta>` | JSON `{fuente, anuncios[]}` | ValidateAndClean | DedupeAndPersist | Diaria | Indefinida; versiones viejas 30 días | No |
 | Anuncios rechazados | Plata (cuarentena) | `s3://<bucket>/rejected/<misma ruta>` | JSON `{fuente, rechazados[{motivos, anuncio}]}` | ValidateAndClean | Equipo (revisión manual) | Diaria | Indefinida; versiones viejas 30 días | No |
-| Resultados de perfilamiento | Transversal | `s3://<bucket>/profiling/` | JSON | Lambda de perfilamiento (pendiente) | Equipo | Pendiente | Indefinida | No |
-| Modelo analítico | Oro | RDS PostgreSQL, base `proptech`, esquema `public` | Tablas (estrella + JSONB) | DedupeAndPersist | QueryAPI (pendiente) | Diaria, 6 a. m. Colombia | Mientras exista la instancia | No |
-| Vistas de mercado | Oro | `mv_precio_m2_zona`, `mv_evolucion_mensual` | Vistas materializadas | `REFRESH` al final de DedupeAndPersist | QueryAPI (pendiente) | Diaria | Se recalculan en cada carga | No |
+| Resultados de perfilamiento | Transversal | `s3://<bucket>/profiling/<fecha>.json` | JSON, un informe por día (DQS, 5 dimensiones, por portal, motivos de rechazo) | ProfileData | Equipo; las métricas van a CloudWatch (`PropTech/Calidad`) | Diaria, 7 a. m. Colombia | Indefinida | No, solo conteos y porcentajes |
+| Modelo analítico | Oro | RDS PostgreSQL, base `proptech`, esquema `public` | Tablas (estrella + JSONB) | DedupeAndPersist | QueryAPI (`/anuncios`) y ProfileData (unicidad y consistencia) | Diaria, 6 a. m. Colombia | Mientras exista la instancia | No |
+| Vistas de mercado | Oro | `mv_precio_m2_zona`, `mv_evolucion_mensual` | Vistas materializadas | `REFRESH` al final de DedupeAndPersist | QueryAPI (`/zonas/precio-m2`, `/evolucion`, `/comparar`), que alimenta la web | Diaria | Se recalculan en cada carga | No |
 
 El bucket tiene versionado, cifrado AES256 y todo el acceso público bloqueado. La instancia de RDS tiene `StorageEncrypted: true`.
 
@@ -60,7 +60,7 @@ También hacen parte del catálogo, porque deciden quién puede leer qué.
 | Secreto (Secrets Manager) | Usuario | Lo usa | Permisos |
 |---|---|---|---|
 | `/proptech-rds/MasterCredentials` | `proptech_admin` | DedupeAndPersist, migraciones de Alembic | Dueño del esquema |
-| `/proptech-rds/ReadOnlyCredentials` | `proptech_lectura` | QueryAPI (pendiente) | `SELECT` sobre `public`, incluidas las tablas futuras (`ALTER DEFAULT PRIVILEGES`) |
+| `/proptech-rds/ReadOnlyCredentials` | `proptech_lectura` | QueryAPI y ProfileData | `SELECT` sobre `public`, incluidas las tablas futuras (`ALTER DEFAULT PRIVILEGES`) |
 
 Los nombres y ARN se publican en SSM para que los otros stacks los resuelvan sin copiarlos.
 
@@ -369,9 +369,11 @@ Las direcciones y coordenadas son del inmueble, no de una persona, y son públic
 | PageScraper | Leer su cola; escribir en `raw/` | Leer S3; escribir fuera de `raw/` |
 | ValidateAndClean | Leer `raw/`; escribir en `clean/` y `rejected/`; enviar a su DLQ | Tocar RDS |
 | DedupeAndPersist | Listar y leer `clean/`; leer el secreto maestro; enviar a su DLQ | Escribir en S3 |
-| QueryAPI (pendiente) | Leer el secreto de solo lectura; `SELECT` en RDS | Escribir en RDS |
+| QueryAPI | Leer el secreto de solo lectura; `SELECT` en RDS | Escribir en RDS; tocar S3 |
+| ProfileData | Listar y leer `clean/` y `rejected/`; escribir solo en `profiling/`; leer el secreto de solo lectura (`SELECT` en RDS); publicar métricas solo en el namespace `PropTech/Calidad` | Leer `raw/`; escribir en RDS; publicar en otro namespace |
+| Servidor web (EC2) | Leer su bucket de la web (`proptech-web-assets-*`); recibir comandos por Session Manager | Leer los datos de S3; conectarse a RDS (no tiene ningún secreto) |
 
-Los roles están en `backend/serverless/pipeline/iam.yml`, uno por Lambda. RDS es público (el patrón del curso, para no pagar un NAT Gateway) y lo protegen el usuario y la contraseña de Secrets Manager con `sslmode=require`.
+Los roles están en el `iam.yml` de cada stack (`backend/serverless/pipeline`, `api` y `profiling`, y `frontend/serverless/web`), uno por componente. RDS es público (el patrón del curso, para no pagar un NAT Gateway) y lo protegen el usuario y la contraseña de Secrets Manager con `sslmode=require`.
 
 ---
 
@@ -412,5 +414,21 @@ Cuando el pipeline corra a diario, estas métricas salen de AWS. No hay que corr
 | Anuncios que no llegaron a RDS | Resumen del batch (`fallidos`) y `dedupe-and-persist-dlq` |
 | Tasa de duplicados entre portales | `1 - count(DISTINCT inmueble_id) / count(*)` en `anuncios_raw` |
 | Completitud por campo | `count(campo) / count(*)` en `anuncios_raw` (estrato, coordenadas, barrio...) |
-| DQS real | Lambda de perfilamiento (pendiente), resultados en `profiling/` |
+| DQS real | ProfileData, cada día: informe en `profiling/<fecha>.json` y métrica `DQS` en CloudWatch (`PropTech/Calidad`) |
+
+Cómo calcula ProfileData cada dimensión (`backend/src/profile_data/calidad.py`):
+
+| Dimensión | Cómo se mide | Fuente |
+|---|---|---|
+| Completitud | Promedio del % de anuncios que traen cada uno de 11 campos opcionales: barrio, estrato, habitaciones, baños, garajes, coordenadas exactas, dirección, título, foto, administración y fecha de publicación. Los obligatorios (precio, área, tipo, ciudad) no cuentan: ValidateAndClean ya los exige | `clean/` del día |
+| Validez | Limpios ÷ (limpios + rechazados) | `clean/` y `rejected/` del día |
+| Exactitud | % de anuncios cuyo precio/m² no es atípico: fuera de Q1 − 3·IQR o Q3 + 3·IQR, calculado por separado para venta y arriendo | `clean/` del día |
+| Unicidad | Inmuebles distintos ÷ anuncios vistos ese día | `hecho_publicaciones` en RDS |
+| Consistencia | % de edificios con 2 o más anuncios ese día en los que todos dicen el mismo barrio | `hecho_publicaciones` + `inmuebles` en RDS |
+
+El DQS es el promedio ponderado: completitud 0,25, validez 0,25, exactitud 0,20, unicidad 0,15 y consistencia 0,15 (`custom.calidad.pesosDqs` en `backend/serverless/profiling/serverless.yml`). Si un día falta una dimensión (por ejemplo, RDS sin datos), su peso se reparte entre las demás y el informe la lista en `dimensiones_sin_datos`. Con los números del Sprint 1 estos pesos dan 86,8; el informe de entonces reportó 87,1 con pesos que no quedaron documentados. **Pendiente: confirmar los pesos con el responsable de calidad.**
+
+La unicidad mide cuánto se repiten **los portales** entre sí, no la base: el oro ya está deduplicado (un inmueble por apartamento, con un anuncio por portal).
+
+Además de las métricas, ProfileData publica `AnunciosLimpios` y `TasaRechazo` por portal. Las alarmas `<portal>-sin-anuncios` del stack `alerts` avisan por correo si un portal trae 0 anuncios limpios en el día o si ProfileData no corre.
 
