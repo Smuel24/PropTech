@@ -1,0 +1,27 @@
+services:
+  proptech_frontend:
+    container_name: 'PropTechFrontend'
+    build:
+      context: .
+      dockerfile: ../../.docker/Dockerfile
+      target: img-frontend
+    volumes:
+      - ../..:/app
+      - proptech-frontend-bashhistory:/commandhistory
+    env_file:
+      - ../../.envs/aws.env
+      - ../../.envs/sls.env
+      # Mismo DEVELOPER y misma VPC por defecto que infrastructure: se
+      # reutiliza su config.env en vez de mantener una copia.
+      - ../../infrastructure/.envs/config.env
+    environment:
+      - DEPLOY_APP=proptech
+    working_dir: /app/frontend
+    restart: unless-stopped
+    command:
+      - /bin/sh
+      - -c
+      - sleep infinity
+
+volumes:
+  proptech-frontend-bashhistory:

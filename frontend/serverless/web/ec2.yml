@@ -1,0 +1,148 @@
+Resources:
+  WebServerSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: ${self:custom.servicePrefix}-WebServer
+      GroupDescription: HTTP publico hacia nginx; sin SSH (se entra por Session Manager)
+      VpcId: ${self:custom.ec2.vpcId}
+      # Solo el puerto 80. El 22 (SSH) queda cerrado: la consola del servidor
+      # se abre desde AWS con Session Manager. La salida queda abierta (por
+      # defecto) para instalar paquetes y hablar con S3 y SSM.
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+
+  WebServer:
+    Type: AWS::EC2::Instance
+    Properties:
+      # Última Amazon Linux 2023 para ARM, que AWS publica en SSM. Viene con
+      # IMDSv2 obligatorio, el agente de SSM y la AWS CLI. Ojo: si AWS saca
+      # una AMI nueva, el siguiente deploy reemplaza la instancia (UserData
+      # vuelve a correr y la IP elástica pasa a la nueva).
+      ImageId: '{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64}}'
+      InstanceType: ${self:custom.ec2.instanceType}
+      IamInstanceProfile: !Ref WebServerInstanceProfile
+      # Subnet pública de la VPC por defecto (la primera de la lista).
+      SubnetId: !Select [0, !Split [',', '${env:DEFAULT_VPC_SUBNET_IDS}']]
+      SecurityGroupIds:
+        - !GetAtt WebServerSecurityGroup.GroupId
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 8
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      Tags:
+        - Key: Name
+          Value: ${self:custom.servicePrefix}-WebServer
+      # Corre una sola vez, al crear la instancia.
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          set -euxo pipefail
+
+          dnf install -y nginx
+
+          # Baja la web del bucket. publish.sh lo vuelve a correr por SSM
+          # cada vez que se publica una versión nueva.
+          cat > /usr/local/bin/proptech-sync <<'SCRIPT'
+          #!/bin/bash
+          set -euo pipefail
+          aws s3 sync s3://${self:custom.s3.webAssetsBucket.name.${self:custom.stage}}/ /var/www/proptech/ \
+            --delete --only-show-errors --region ${self:provider.region}
+          SCRIPT
+          chmod 755 /usr/local/bin/proptech-sync
+
+          mkdir -p /var/www/proptech
+          /usr/local/bin/proptech-sync
+          # El bucket está vacío hasta el primer publish.sh.
+          if [ ! -f /var/www/proptech/index.html ]; then
+            echo '<p>PropTech: la web se está publicando.</p>' > /var/www/proptech/index.html
+          fi
+
+          cat > /etc/nginx/nginx.conf <<'NGINX'
+          user nginx;
+          worker_processes auto;
+          error_log /var/log/nginx/error.log notice;
+          pid /run/nginx.pid;
+          include /usr/share/nginx/modules/*.conf;
+
+          events {
+            worker_connections 1024;
+          }
+
+          http {
+            include /etc/nginx/mime.types;
+            default_type application/octet-stream;
+            access_log /var/log/nginx/access.log;
+            sendfile on;
+            # No decir la versión de nginx en errores ni encabezados.
+            server_tokens off;
+
+            # Comprime HTML, CSS y JS antes de enviarlos.
+            gzip on;
+            gzip_types text/css application/javascript application/json image/svg+xml;
+
+            server {
+              listen 80 default_server;
+              root /var/www/proptech;
+              index index.html;
+
+              # Seguridad del navegador. La CSP solo deja cargar scripts y
+              # estilos propios y llamar a la QueryAPI; las fotos vienen de
+              # los CDN de los portales (https).
+              add_header X-Content-Type-Options nosniff always;
+              add_header X-Frame-Options DENY always;
+              add_header Referrer-Policy strict-origin-when-cross-origin always;
+              add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' https: data:; connect-src 'self' https://*.execute-api.us-east-1.amazonaws.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+
+              # CSS y JS: caché corta, los nombres no cambian entre versiones.
+              expires 5m;
+
+              location / {
+                try_files $uri $uri/ =404;
+              }
+
+              # El HTML y la configuración, siempre frescos tras publicar.
+              location ~ \.html$ {
+                expires -1;
+              }
+              location = /config.js {
+                expires -1;
+              }
+
+              # Para verificar desde afuera que nginx responde.
+              location = /salud {
+                access_log off;
+                default_type text/plain;
+                return 200 "ok\n";
+              }
+            }
+          }
+          NGINX
+
+          nginx -t
+          systemctl enable --now nginx
+
+          # Parches de seguridad del sistema operativo, solos, cada día. Va
+          # al final y sin cortar el script: si falla, la web ya está arriba.
+          {
+            dnf install -y dnf-automatic &&
+            sed -i 's/^upgrade_type.*/upgrade_type = security/' /etc/dnf/automatic.conf &&
+            systemctl enable --now dnf-automatic-install.timer
+          } || echo 'AVISO: no se pudo activar dnf-automatic'
+
+  # IP pública fija: la de la instancia cambiaría si se apaga y se prende.
+  # Cuesta lo mismo que una IP pública normal (~$3,60/mes) mientras esté
+  # asociada.
+  WebServerEIP:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref WebServer
+      Tags:
+        - Key: Name
+          Value: ${self:custom.servicePrefix}-WebServer

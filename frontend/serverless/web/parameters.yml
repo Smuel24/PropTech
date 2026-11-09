@@ -1,0 +1,27 @@
+Resources:
+  WebUrl:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/WebUrl
+      Tier: Standard
+      Type: String
+      # Ref de una EIP devuelve la IP. Solo HTTP: el certificado de HTTPS
+      # (Let's Encrypt) exige un dominio.
+      Value: !Sub 'http://${WebServerEIP}'
+
+  # Los usa publish.sh.
+  WebAssetsBucketName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/WebAssetsBucketName
+      Tier: Standard
+      Type: String
+      Value: !Ref WebAssetsBucket
+
+  WebServerInstanceId:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/WebServerInstanceId
+      Tier: Standard
+      Type: String
+      Value: !Ref WebServer

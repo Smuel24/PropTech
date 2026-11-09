@@ -1,0 +1,37 @@
+Resources:
+  WebServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: ${self:custom.servicePrefix}-WebServer
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ec2.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        # Session Manager y Run Command: se entra a la consola del servidor
+        # desde AWS y publish.sh le ordena sincronizar, sin abrir el puerto 22
+        # ni manejar llaves SSH.
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: ${self:custom.servicePrefix}-WebServer
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              # Solo leer la web; no puede escribir ni ver otros buckets.
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt WebAssetsBucket.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${WebAssetsBucket.Arn}/*'
+
+  # Una instancia EC2 recibe el rol a través de un instance profile.
+  WebServerInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: ${self:custom.servicePrefix}-WebServer
+      Roles:
+        - !Ref WebServerRole

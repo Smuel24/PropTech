@@ -8,6 +8,11 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ### Agregado
 
+- Subproyecto `frontend`:
+  - Devcontainer y contenedor `PropTechFrontend` (imagen `img-frontend`)
+  - Stack `web`: EC2 `t4g.micro` con Amazon Linux 2023 y nginx instalado por UserData, IP elástica, security group solo con el puerto 80 (sin SSH, con Session Manager), bucket privado con la web y parámetros SSM
+  - `publish.sh`: sube la web con la URL de la QueryAPI desde SSM y le pide al servidor que la baje por SSM Run Command
+  - Web en HTML/CSS/JS sin framework: precio/m² por barrio, evolución mensual, comparador de 2 a 5 barrios y buscador agrupado por edificio, con modo oscuro
 - Subproyecto `infrastructure`:
   - Stack `alerts`: tópico SNS con suscripción por correo (`ALERTS_EMAIL`), alarmas de CloudWatch sobre las DLQ `pages-to-scrape-dlq`, `validate-and-clean-dlq` y `dedupe-and-persist-dlq` y sobre la métrica `Errors` de ListingsFinder, y AWS Budget mensual de $20 que mide el gasto sin restar los créditos (`IncludeCredit: false`), con aviso al 80 % y al 100 % real y al 100 % proyectado
 - Subproyecto `backend`:

@@ -6,7 +6,7 @@ Proyecto de la materia SI4002 (Universidad EAFIT). Plataforma en AWS que recolec
 
 - Equipo: Samuel Molina Echeverri (Arquitecto de Datos / Pipelines) y David Felipe Rios (Gobernanza y Calidad de Datos / DataOps).
 - Repositorio: https://github.com/Smuel24/PropTech (el profesor, `jurest82`, debe tener acceso de colaborador).
-- Estado: Sprint 1 entregado. Pipeline (4 Lambdas) desplegado en AWS (confirmado por Samuel el 2026-10-26). Siguiente: QueryAPI y la web.
+- Estado: Sprint 1 entregado. Pipeline (4 Lambdas) desplegado en AWS (confirmado por Samuel el 2026-10-26). QueryAPI y web construidas (2026-11-08), falta desplegarlas. Siguiente: DataOps (perfilamiento, CI).
 
 ## Reglas del curso (no negociables)
 
@@ -143,11 +143,14 @@ El scraping completo de un portal puede tardar mucho más que el límite de 15 m
 - Meta de rendimiento: < 500 ms por consulta (índices adecuados en el modelo estrella).
 - Publica su URL en SSM (`/proptech-backend-api/QueryApiUrl`) para que el frontend la inyecte.
 
-**6. Web** (`frontend/`) — fase posterior
-- **Decidido 2026-10-12: EC2 con nginx**, para aprender a desplegar y operar un servidor web. Solo sirve archivos estáticos; la lógica sigue en la API (Lambda), así no se rompe la regla del curso.
-- Alternativas evaluadas: S3 + CloudFront (~$0, sin mantenimiento) y Amplify Hosting. EC2 cuesta ~$7–12/mes (instancia pequeña + IP pública) y exige mantener SO, nginx y HTTPS (Let's Encrypt). La instancia se define en Serverless (`AWS::EC2::Instance` + UserData), no a mano.
-- La URL de la API se inyecta desde SSM en un `config.js` (`window.APP_CONFIG = { apiUrl }`).
-- HTML/CSS/JS sin framework. `api.js` envuelve los 4 endpoints. Vistas: mapa o tabla de precio/m² por barrio, gráfica de evolución, comparador de barrios y buscador de anuncios.
+**6. Web** (`frontend/`) — 🛠️ construida 2026-11-08, probada en local, falta desplegar
+- **Decidido 2026-10-12: EC2 con nginx**, para aprender a desplegar y operar un servidor web. Solo sirve archivos estáticos; la lógica sigue en la API (Lambda), así no se rompe la regla del curso. Sin load balancer: hay un solo servidor y la API ya escala sola (un ALB costaría más que el EC2).
+- Alternativas evaluadas: S3 + CloudFront (~$0, sin mantenimiento) y Amplify Hosting.
+- Stack `frontend/serverless/web` (servicio `frontend-web`): bucket privado con la web, rol IAM (leer ese bucket + `AmazonSSMManagedInstanceCore`), security group solo puerto 80 (sin SSH: Session Manager), EC2 `t4g.micro` Amazon Linux 2023 ARM (AMI desde el SSM público; una AMI nueva reemplaza la instancia), disco gp3 cifrado, IP elástica, SSM `WebUrl`, `WebAssetsBucketName`, `WebServerInstanceId`. ~$10/mes. Solo HTTP hasta tener dominio.
+- UserData: instala nginx, escribe `nginx.conf` (gzip, `server_tokens off`, CSP, HTML y `config.js` sin caché, `/salud`), crea `/usr/local/bin/proptech-sync` (`aws s3 sync` del bucket) y activa `dnf-automatic` (parches de seguridad; no fatal).
+- `frontend/publish.sh`: escribe `config.js` con la URL de la API desde SSM, agrega `?v=<fecha>` a CSS/JS, sube `src/` al bucket y ordena `proptech-sync` por SSM Run Command.
+- Contenedor `PropTechFrontend` (imagen `img-frontend`); reutiliza `infrastructure/.envs/config.env`.
+- `src/`: HTML/CSS/JS sin framework ni librerías (gráficas SVG a mano en `graficas.js`, por la CSP). `api.js` envuelve los 4 endpoints. Vistas: tabla de precio/m² por barrio (ordenable, marca "pocos datos" con < 3 inmuebles), evolución (gráfica + tabla), comparar 2 a 5 barrios (precarga los 2 con más datos; color fijo por barrio) y buscador (100 por página, agrupado por edificio; el mismo inmueble en varios portales es una tarjeta con un enlace por portal). Texto de los portales siempre con `textContent`; solo enlaces http(s). Paleta validada para daltonismo, modo claro y oscuro.
 
 **7. Registro de usuarios** — fase 2
 - Amazon Cognito (User Pool + Managed Login) en un stack `infrastructure/serverless/auth`. API Gateway valida el token (Cognito authorizer) solo en las rutas de usuario; las estadísticas siguen públicas.
@@ -223,7 +226,7 @@ Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque do
 5. `backend/serverless/layers`
 6. `backend/serverless/pipeline`
 7. `backend/serverless/api`
-8. `frontend/` (EC2, fase posterior)
+8. `frontend/serverless/web` y luego `frontend/publish.sh`
 9. `infrastructure/serverless/alerts` (al final, igual que en la referencia)
 
 El borrado se hace en orden inverso con `serverless remove`.
@@ -256,7 +259,7 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 4. Capas `Scraping` ✅ y `Postgresql` ✅.
 5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. DedupeAndPersist ✅ (batch diario, SQL probado). Desplegado en AWS (2026-10-26).
 6. Tests con `pytest` + `moto` por Lambda (fixtures con payloads reales de cada portal).
-7. Stack `api` y la web.
+7. Stack `api` ✅ y la web ✅ (construidos y probados en local; falta desplegar).
 8. Stack `alerts` 🛠️ (construido; falta desplegarlo y confirmar la suscripción de correo).
 9. Lambda de perfilamiento sobre datos reales; comparar el DQS real contra el sintético.
 10. Diagrama de arquitectura en `docs/` (con `diagrams`, como `docs/architecture.py` de la referencia) y READMEs por subproyecto con orden de despliegue y variables de entorno.

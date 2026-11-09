@@ -67,6 +67,13 @@ FROM img-base AS img-infrastructure
 USER root
 USER $USER
 
+######## FRONTEND IMAGE ########
+# Solo despliega (Serverless + AWS CLI de img-base): la web es HTML/CSS/JS
+# sin build.
+FROM img-base AS img-frontend
+USER root
+USER $USER
+
 ######## BACKEND IMAGE ########
 FROM img-base AS img-backend
 USER root

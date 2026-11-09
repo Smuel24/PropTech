@@ -40,7 +40,7 @@ flowchart LR
     EB2["EventBridge<br/>6 a. m."] --> DP[DedupeAndPersist]
     CLEAN --> DP
     DP --> RDS[("RDS PostgreSQL<br/>ORO")]
-    RDS --> API["API Gateway<br/>+ QueryAPI"] -.-> WEB["Web EC2 + nginx<br/>(pendiente)"]
+    RDS --> API["API Gateway<br/>+ QueryAPI"] --> WEB["Web<br/>EC2 + nginx"]
     VC -. onFailure .-> DLQ1[[validate-and-clean-dlq]]
     DP -. onFailure .-> DLQ2[[dedupe-and-persist-dlq]]
 ```
@@ -113,7 +113,26 @@ API Gateway REST con 4 rutas GET (`cors: true`) y **una sola Lambda**, `QueryAPI
 - **Rendimiento.** Probado el 2026-11-08 contra Postgres 18 local con los fixtures de los 3 portales: todas las rutas responden entre 2 y 13 ms, sin contar el arranque en frío de la Lambda.
 - Publica su URL en SSM (`/proptech-backend-api/QueryApiUrl`) para la web.
 
-### 4.4 Portales (`src/common/portales/`)
+### 4.4 Web (`frontend/`)
+
+**Por qué nginx y por qué sin load balancer.** Aquí nginx es solo **servidor web**: entrega archivos (HTML, CSS, JS). No hace de proxy ni de balanceador: la lógica vive en la QueryAPI (Lambda), que AWS escala sola, y hay un solo servidor, que no tiene con quién repartir. Un ALB costaría ~$16–18 al mes, más que el EC2, sin aportar nada. Se eligió EC2 en vez de S3 + CloudFront para aprender a operar un servidor.
+
+```
+Navegador ── GET http://IP/ ──────────────► nginx (EC2): index.html, app.js, style.css
+    └─────── GET https://.../zonas/... ───► API Gateway → QueryAPI → RDS
+```
+
+| Pieza | Qué hace |
+|---|---|
+| Stack `frontend/serverless/web` | Bucket privado con la web, rol IAM (solo leer ese bucket + Session Manager), security group (solo puerto 80), EC2 `t4g.micro` con Amazon Linux 2023 y disco cifrado, IP elástica, parámetros SSM (`WebUrl`, bucket, ID de la instancia) |
+| UserData | Instala nginx, crea `proptech-sync` (baja la web del bucket), escribe `nginx.conf` y activa los parches de seguridad automáticos (`dnf-automatic`) |
+| `nginx.conf` | gzip, `server_tokens off`, CSP (solo scripts propios y llamadas a la API), `X-Frame-Options`, `nosniff`, HTML y `config.js` sin caché, `/salud` |
+| `publish.sh` | `config.js` con la URL de la API desde SSM, sube `src/` y ordena sincronizar por SSM Run Command |
+| `src/` | HTML/CSS/JS sin framework. 4 vistas: precio/m² por barrio (tabla ordenable con barra), evolución (gráfica SVG + tabla), comparar 2 a 5 barrios (color fijo por barrio) y buscador (100 por página, agrupado por edificio; un inmueble en varios portales = una tarjeta con un enlace por portal) |
+
+Sin SSH: a la consola del servidor se entra con Session Manager. El texto de los portales se inserta siempre como texto (nunca como HTML) y solo se aceptan enlaces `http(s)`.
+
+### 4.5 Portales (`src/common/portales/`)
 
 Cada portal es un adaptador con la misma interfaz. Agregar un portal no obliga a tocar las Lambdas.
 
@@ -127,7 +146,7 @@ Ciencuadras y Metrocuadrado solo paginan a través de APIs que exigen credencial
 
 Los topes están en `custom.scraping` del `serverless.yml`: `maxPages` y `maxBusquedas`. Para pruebas son 2 y 10; para uso normal, 20 y 400.
 
-### 4.5 Limpieza (`src/common/limpieza.py`)
+### 4.6 Limpieza (`src/common/limpieza.py`)
 
 La misma para los 3 portales. Cada adaptador solo renombra campos (`mapear_a_esquema_comun`).
 
@@ -148,7 +167,7 @@ La misma para los 3 portales. Cada adaptador solo renombra campos (`mapear_a_esq
 
 **Se normalizan** la ciudad (con tilde), el barrio (sin tildes, en formato título) y la dirección (`Cra 43A No. 1-50` → `carrera 43a # 1-50`). Además se calcula **`precio_m2 = precio / área`**. En venta es el precio total; en arriendo, el canon mensual.
 
-### 4.6 Deduplicación (`src/dedupe_and_persist/persistencia.py`)
+### 4.7 Deduplicación (`src/dedupe_and_persist/persistencia.py`)
 
 | Caso | Solución |
 |---|---|
@@ -252,7 +271,7 @@ Los 3 portales responden desde las IPs de AWS: ninguno nos bloqueó.
 | Secrets Manager (2 secretos) | ~$0,80 |
 | Lambda, SQS, S3, EventBridge, SSM y CloudWatch | < $1 con este volumen |
 | **Total actual** | **~$17–20** |
-| Web en EC2 (pendiente) | +$7–12 |
+| Web en EC2 (`t4g.micro` + IP fija + 8 GB) | +~$10 |
 
 ---
 
@@ -264,7 +283,7 @@ Los 3 portales responden desde las IPs de AWS: ninguno nos bloqueó.
 | Capas y pipeline (4 Lambdas) | ✅ Desplegados y corriendo a diario |
 | Migraciones (esquema, índices y vistas) | ✅ Aplicadas en RDS |
 | QueryAPI (`/zonas/precio-m2`, `/zonas/{barrio}/evolucion`, `/comparar`, `/anuncios`) | 🛠️ Construido y probado contra Postgres 18 local, falta desplegar |
-| Web (EC2 + nginx, tarjetas agrupadas por edificio) | ⏳ Pendiente |
+| Web (EC2 + nginx, tarjetas agrupadas por edificio) | 🛠️ Construida y probada en local (nginx con la misma configuración, API y Postgres 18), falta desplegar |
 | Stack alerts (correo de las DLQ y de ListingsFinder + Budget) | 🛠️ Construido, falta desplegar |
 | Lambda de perfilamiento de calidad (DQS) | ⏳ Pendiente |
 | Catálogo oficial de barrios (polígonos) | ⏳ Pendiente |

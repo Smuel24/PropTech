@@ -1,0 +1,18 @@
+Resources:
+  # Copia de los archivos de la web (frontend/src). publish.sh los sube aquí
+  # y la instancia los baja a /var/www/proptech. Así el servidor no necesita
+  # git, ni llaves SSH, ni acceso al repo.
+  WebAssetsBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: ${self:custom.s3.webAssetsBucket.name.${self:custom.stage}}
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      # Privado: el público entra por nginx, nunca directo al bucket.
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true

@@ -86,4 +86,4 @@ El detalle de cada paso, con los comandos exactos, está en [`docs/DESPLIEGUE.md
 
 ## Estado
 
-Sprint 2: la captura, la limpieza y el almacenamiento están construidos, desplegados y corriendo a diario. Para el Sprint Final quedan el consumo de datos (QueryAPI y la web en EC2) y DataOps (alarmas y Budget, perfilamiento de calidad y CI).
+Sprint 2: la captura, la limpieza y el almacenamiento están construidos, desplegados y corriendo a diario. Para el Sprint Final ya están construidos y probados en local el consumo de datos (QueryAPI y la web en EC2 con nginx) y las alarmas con el Budget; falta desplegarlos. Quedan de DataOps el perfilamiento de calidad y la CI.

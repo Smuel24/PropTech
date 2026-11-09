@@ -69,6 +69,10 @@ docker exec -it PropTechInfrastructure bash -c ".docker/entrypoint.sh"
 # Backend: instala además las dependencias de las capas (requests, psycopg2)
 docker compose -f backend/.docker/docker-compose.yml up -d --build
 docker exec -it PropTechBackend bash -c ".docker/entrypoint.sh"
+
+# Web: reutiliza infrastructure/.envs/config.env (DEVELOPER y la VPC)
+docker compose -f frontend/.docker/docker-compose.yml up -d --build
+docker exec -it PropTechFrontend bash -c ".docker/entrypoint.sh"
 ```
 
 Para entrar a un contenedor:
@@ -76,6 +80,7 @@ Para entrar a un contenedor:
 ```powershell
 docker exec -it PropTechInfrastructure bash
 docker exec -it PropTechBackend bash
+docker exec -it PropTechFrontend bash
 ```
 
 Si usas VS Code, también puedes hacer `Ctrl+Shift+P` → **Dev Containers: Reopen in Container** y escoger el contenedor.
@@ -134,7 +139,37 @@ Volver a correrlo es seguro, porque solo aplica lo pendiente. Para revertir:
 ./database/rds/migrate.sh --downgrade 0002   # deja la base en la 0002
 ```
 
-### 4.4 Alertas, en el contenedor `PropTechInfrastructure` (al final)
+### 4.4 Web, en el contenedor `PropTechFrontend`
+
+Crea el bucket de la web, el servidor EC2 (Amazon Linux 2023 + nginx), su IP fija y el firewall (solo el puerto 80). Va después de `api`, porque la web necesita la URL de la QueryAPI.
+
+```bash
+cd /app/frontend/serverless/web && serverless deploy
+```
+
+El servidor tarda unos 3 minutos en instalar nginx después de que termina el deploy. Luego se sube la web, y se repite cada vez que cambie `frontend/src/`:
+
+```bash
+cd /app/frontend && ./publish.sh    # al final imprime la URL
+```
+
+`publish.sh` escribe `config.js` con la URL de la API (de SSM), sube `src/` al bucket y le pide al servidor, por SSM Run Command, que baje la versión nueva. Agrega `?v=<fecha>` a los CSS y JS para que el navegador no mezcle archivos viejos y nuevos.
+
+Verificar:
+
+```bash
+WEB=$(aws ssm get-parameter --name /proptech-frontend-web/WebUrl --query Parameter.Value --output text)
+curl "$WEB/salud"     # ok
+curl -I "$WEB/"       # 200, con Content-Security-Policy y sin versión de nginx
+```
+
+Para entrar a la consola del servidor no hay SSH (el puerto 22 está cerrado): **EC2 → la instancia → Connect → Session Manager**. Ahí, `sudo tail /var/log/cloud-init-output.log` muestra cómo corrió la instalación y `sudo tail /var/log/nginx/access.log` las visitas.
+
+> ⚠️ El EC2 suma unos $10 al mes (instancia ~$6, IP ~$3,60, disco ~$0,60). Solo HTTP: el certificado HTTPS (Let's Encrypt) exige un dominio.
+>
+> Si AWS publica una AMI nueva de Amazon Linux, el siguiente `serverless deploy` **reemplaza** la instancia (la IP fija pasa a la nueva). Después hay que correr `./publish.sh` otra vez.
+
+### 4.5 Alertas, en el contenedor `PropTechInfrastructure` (al final)
 
 Va de último porque lee de SSM los nombres de las DLQ (stack `queue`) y de ListingsFinder (stack `pipeline`).
 
@@ -273,6 +308,8 @@ Se borra en **orden inverso** con `serverless remove`:
 ```bash
 # PropTechInfrastructure
 cd /app/infrastructure/serverless/alerts && serverless remove
+# PropTechFrontend (antes, vaciar el bucket proptech-web-assets-* desde la consola de S3)
+cd /app/frontend/serverless/web && serverless remove
 # PropTechBackend
 cd /app/backend/serverless/api      && serverless remove
 cd /app/backend/serverless/pipeline && serverless remove

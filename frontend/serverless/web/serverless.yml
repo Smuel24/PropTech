@@ -1,0 +1,56 @@
+service: frontend-web
+frameworkVersion: '^4.6.2'
+configValidationMode: error
+
+provider:
+  name: aws
+  stage: dev
+  region: us-east-1
+  stackName: ${env:DEPLOY_APP}-${self:service}
+  deploymentBucket:
+    name: ${self:custom.s3.deploymentBucketName.${self:custom.stage}}
+
+plugins:
+  - serverless-deployment-bucket
+  - '@serverless/safeguards-plugin'
+
+resources:
+  - ${file(s3.yml)}
+  - ${file(iam.yml)}
+  - ${file(ec2.yml)}
+  - ${file(parameters.yml)}
+
+custom:
+  stage: ${opt:stage, self:provider.stage}
+  safeguards:
+    - safeguard: framework-version
+      enforcementLevel: warning
+      config: ${self:frameworkVersion}
+    - safeguard: allowed-regions
+      enforcementLevel: error
+      config:
+        - ${self:provider.region}
+    - safeguard: allowed-stages
+      enforcementLevel: error
+      config:
+        - dev
+        - test
+        - prod
+  servicePrefix: ${env:DEPLOY_APP}-${self:service}
+  developer: ${env:DEVELOPER}
+  s3:
+    deploymentBucketName:
+      dev: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.${self:custom.developer}.deploys
+      test: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.deploys
+      prod: ${self:provider.region}.cfn.${self:service}.${env:DEPLOY_APP}.${self:custom.stage}.deploys
+    webAssetsBucket:
+      name:
+        dev: ${env:DEPLOY_APP}-web-assets-${self:custom.stage}-${self:custom.developer}
+        test: ${env:DEPLOY_APP}-web-assets-${self:custom.stage}
+        prod: ${env:DEPLOY_APP}-web-assets-${self:custom.stage}
+  ec2:
+    # Graviton (ARM), la más barata que corre Amazon Linux 2023 sin apuros
+    # de memoria al instalar paquetes: ~$6/mes. Para nginx con archivos
+    # estáticos alcanzaría una t4g.nano (~$3/mes, 512 MB).
+    instanceType: t4g.micro
+    vpcId: ${env:DEFAULT_VPC_ID}
