@@ -132,13 +132,14 @@ El scraping completo de un portal puede tardar mucho más que el límite de 15 m
 - Upsert idempotente en `anuncios_raw` por `(portal, listing_id, operacion)`: la operación va en la llave porque un anuncio "Venta y Arriendo" sale en las dos búsquedas con precios distintos. `first_seen`/`last_seen` con LEAST/GREATEST; un mensaje viejo reprocesado no pisa datos más nuevos (compara `scraped_at`). Un anuncio ya visto se queda en su inmueble.
 - Hecho: un snapshot por anuncio por día, `UNIQUE (anuncio_id, fecha_id)`.
 
-**5. QueryAPI** (`backend/serverless/api`)
-- API Gateway REST (eventos `http`, `cors: true`) + una Lambda, con el usuario de solo lectura de RDS.
-- Endpoints (todos GET, respuestas JSON):
-  - `/zonas/precio-m2?ciudad=&tipo=&operacion=`: precio/m² promedio y mediano por barrio, con número de anuncios.
-  - `/zonas/{barrio}/evolucion?operacion=&tipo=`: serie mensual de precio/m² del barrio.
-  - `/comparar?barrios=a,b,c&operacion=`: métricas lado a lado de varios barrios.
-  - `/anuncios?ciudad=&barrio=&tipo=&operacion=&precio_min=&precio_max=&page=`: listado paginado (sin PII).
+**5. QueryAPI** (`backend/serverless/api`) — 🛠️ construido 2026-11-08, falta desplegar
+- API Gateway REST (eventos `http`, `cors: true`) + una Lambda (`src/query_api/`: `handler.py` enruta por `event['resource']`, `consultas.py` valida y consulta), con el usuario de solo lectura de RDS (rol IAM que solo lee `ReadOnlyCredentials`). `statement_timeout` 5 s, rollback al final de cada petición, 400 si un parámetro no sirve, 500 sin detalle si falla la base. SQL fijo con parámetros (`%s`), nunca texto del usuario pegado.
+- Ciudad, tipo y barrio se normalizan con `common/limpieza.py`, igual que al limpiar. El barrio se pide siempre con su ciudad (la llave es `(ciudad, barrio)`).
+- Endpoints (todos GET, respuestas JSON; `ciudad` y `operacion` obligatorios, `tipo` opcional):
+  - `/zonas/precio-m2?ciudad=&operacion=&tipo=`: de `mv_precio_m2_zona`, inmuebles, promedio, mediana, p25 y p75 por barrio.
+  - `/zonas/{barrio}/evolucion?ciudad=&operacion=&tipo=`: de `mv_evolucion_mensual`, serie mensual del barrio.
+  - `/comparar?ciudad=&barrios=a,b,c&operacion=&tipo=`: 2 a 5 barrios de la misma ciudad, cada uno con sus métricas actuales y su evolución mensual.
+  - `/anuncios?ciudad=&barrio=&operacion=&tipo=&precio_min=&precio_max=&page=`: oferta vigente (vista en los 30 días anteriores al último cargado), 100 por página, ordenada por precio, con `total` y `paginas`; trae `inmueble_id` y `edificio_id` para agrupar por edificio, sin `payload` ni PII.
 - Meta de rendimiento: < 500 ms por consulta (índices adecuados en el modelo estrella).
 - Publica su URL en SSM (`/proptech-backend-api/QueryApiUrl`) para que el frontend la inyecte.
 

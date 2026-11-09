@@ -1,0 +1,11 @@
+Resources:
+  # La web la lee al desplegarse y la escribe en su config.js.
+  QueryApiUrl:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/QueryApiUrl
+      Tier: Standard
+      Type: String
+      # ApiGatewayRestApi es el nombre lógico que Serverless le da a la API
+      # REST que crean los eventos http.
+      Value: !Sub 'https://${ApiGatewayRestApi}.execute-api.${AWS::Region}.amazonaws.com/${self:custom.stage}'

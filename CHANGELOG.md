@@ -13,6 +13,7 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 - Subproyecto `backend`:
   - Parámetro SSM `ListingsFinderLambdaName`, que lee el stack `alerts` (`pipeline`)
   - Título generado cuando el portal no lo trae (Ciencuadras): "Apartamento en venta en Laureles" (`limpieza.py`)
+  - QueryAPI: API Gateway REST con `/zonas/precio-m2`, `/zonas/{barrio}/evolucion`, `/comparar` (métricas y evolución de 2 a 5 barrios) y `/anuncios` (100 por página), con el usuario de solo lectura, SQL con parámetros, `statement_timeout` y URL publicada en SSM (`api`)
 
 ## [0.3.0] - 26/10/2026
 

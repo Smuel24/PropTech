@@ -1,0 +1,36 @@
+QueryAPI:
+  name: ${self:custom.servicePrefix}-QueryAPI
+  handler: src/query_api/handler.handler
+  role: !GetAtt QueryAPIRole.Arn
+  # API Gateway corta a los 29 s; con el statement_timeout de 5 s sobra.
+  timeout: 10
+  memorySize: 256
+  package:
+    patterns:
+      - ../../src/common/**
+      - ../../src/query_api/**
+  layers:
+    - ${self:custom.layers.postgresql}
+  environment:
+    READONLY_CREDENTIALS_SECRET_NAME: ${self:custom.secretsManager.readonlyCredentials}
+    STATEMENT_TIMEOUT_MS: ${self:custom.api.statementTimeoutMs}
+  # Una sola Lambda para los 4 endpoints: comparte la conexión caliente y el
+  # handler elige la consulta según la ruta. cors: true deja que la web, en
+  # otro dominio (EC2), llame a la API desde el navegador.
+  events:
+    - http:
+        path: zonas/precio-m2
+        method: get
+        cors: true
+    - http:
+        path: zonas/{barrio}/evolucion
+        method: get
+        cors: true
+    - http:
+        path: comparar
+        method: get
+        cors: true
+    - http:
+        path: anuncios
+        method: get
+        cors: true

@@ -109,6 +109,7 @@ cd /app/infrastructure/serverless/rds     && serverless deploy   # 10–15 min
 ```bash
 cd /app/backend/serverless/layers   && serverless deploy
 cd /app/backend/serverless/pipeline && serverless deploy
+cd /app/backend/serverless/api      && serverless deploy   # QueryAPI
 ```
 
 Las dos advertencias del Safeguard `no-wild-iam-role-statements` vienen de un permiso que Serverless genera solo para el evento S3 con `existing: true`. Son esperadas.
@@ -210,11 +211,25 @@ for q in pages-to-scrape-dlq validate-and-clean-dlq dedupe-and-persist-dlq; do
 done
 ```
 
-### 5.4 Logs
+### 5.4 Probar la QueryAPI
+
+La URL queda publicada en SSM. Las respuestas salen vacías hasta que DedupeAndPersist haya cargado datos.
+
+```bash
+URL=$(aws ssm get-parameter --name /proptech-backend-api/QueryApiUrl --query Parameter.Value --output text)
+curl "$URL/zonas/precio-m2?ciudad=Medellin&operacion=venta&tipo=apartamento"
+curl "$URL/zonas/Laureles/evolucion?ciudad=Medellin&operacion=venta"
+curl "$URL/comparar?ciudad=Medellin&barrios=Laureles,El%20Poblado&operacion=venta"
+curl "$URL/anuncios?ciudad=Medellin&operacion=venta&precio_max=500000000&page=1"
+curl -i "$URL/zonas/precio-m2?ciudad=Rionegro&operacion=venta"   # 400: ciudad fuera de alcance
+```
+
+### 5.5 Logs
 
 ```bash
 aws logs tail /aws/lambda/proptech-backend-pipeline-PageScraper --since 30m
 aws logs tail /aws/lambda/proptech-backend-pipeline-DedupeAndPersist --since 30m
+aws logs tail /aws/lambda/proptech-backend-api-QueryAPI --since 30m
 ```
 
 ---
@@ -259,6 +274,7 @@ Se borra en **orden inverso** con `serverless remove`:
 # PropTechInfrastructure
 cd /app/infrastructure/serverless/alerts && serverless remove
 # PropTechBackend
+cd /app/backend/serverless/api      && serverless remove
 cd /app/backend/serverless/pipeline && serverless remove
 cd /app/backend/serverless/layers   && serverless remove
 # PropTechInfrastructure

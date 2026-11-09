@@ -40,7 +40,7 @@ flowchart LR
     EB2["EventBridge<br/>6 a. m."] --> DP[DedupeAndPersist]
     CLEAN --> DP
     DP --> RDS[("RDS PostgreSQL<br/>ORO")]
-    RDS -.-> API["QueryAPI<br/>(pendiente)"] -.-> WEB["Web EC2 + nginx<br/>(pendiente)"]
+    RDS --> API["API Gateway<br/>+ QueryAPI"] -.-> WEB["Web EC2 + nginx<br/>(pendiente)"]
     VC -. onFailure .-> DLQ1[[validate-and-clean-dlq]]
     DP -. onFailure .-> DLQ2[[dedupe-and-persist-dlq]]
 ```
@@ -80,7 +80,7 @@ Cada stack es un `serverless.yml` independiente. **Solo se comunican por paráme
 | Capa | Contenido | La usan |
 |---|---|---|
 | `Scraping` | `requests==2.32.3` | ListingsFinder y PageScraper |
-| `Postgresql` | `psycopg2-binary==2.9.10` | DedupeAndPersist (y QueryAPI, cuando exista) |
+| `Postgresql` | `psycopg2-binary==2.9.10` | DedupeAndPersist y QueryAPI |
 
 ### 4.2 Pipeline (`serverless/pipeline`)
 
@@ -97,7 +97,23 @@ Cada Lambda tiene **su propio rol IAM** con el mínimo privilegio (en `iam.yml`)
 
 **¿Por qué no hay cola entre plata y oro?** S3 ya funciona como buffer durable y no hace falta tiempo real. Un batch diario con una sola conexión evita las carreras entre procesos y no presiona al `db.t4g.micro`. Si falla, se recarga el día desde `clean/`, y la carga es idempotente.
 
-### 4.3 Portales (`src/common/portales/`)
+### 4.3 QueryAPI (`serverless/api`)
+
+API Gateway REST con 4 rutas GET (`cors: true`) y **una sola Lambda**, `QueryAPI`. El handler elige la consulta según la ruta (`event['resource']`). Una sola Lambda comparte la conexión caliente entre las 4 rutas.
+
+| Endpoint | Lee de | Devuelve |
+|---|---|---|
+| `/zonas/precio-m2?ciudad=&operacion=&tipo=` | `mv_precio_m2_zona` | Por barrio: inmuebles, promedio, mediana, p25 y p75 del precio/m² |
+| `/zonas/{barrio}/evolucion?ciudad=&operacion=&tipo=` | `mv_evolucion_mensual` | Serie mensual del barrio |
+| `/comparar?ciudad=&barrios=a,b&operacion=&tipo=` | las dos vistas | 2 a 5 barrios de la misma ciudad, cada uno con sus métricas actuales y su evolución |
+| `/anuncios?ciudad=&barrio=&operacion=&tipo=&precio_min=&precio_max=&page=` | `anuncios_raw` + dimensiones | Oferta vigente, 100 por página, ordenada por precio, con `total`, `paginas`, `inmueble_id` y `edificio_id`; sin `payload` ni PII |
+
+- **Seguridad.** Se conecta con `proptech_lectura`, así que la base rechaza cualquier escritura. Su rol IAM solo lee el secreto `ReadOnlyCredentials`. El SQL es fijo y los valores del usuario van como parámetros: no hay inyección. Ciudad, tipo y operación se validan contra los catálogos de `limpieza.py`.
+- **Robustez.** `statement_timeout` de 5 s. Al final de cada petición hace rollback, para que la conexión reutilizada no quede con una transacción abierta. Un parámetro inválido da 400 con el motivo. Si falla la base da 500, y el detalle solo va al log.
+- **Rendimiento.** Probado el 2026-11-08 contra Postgres 18 local con los fixtures de los 3 portales: todas las rutas responden entre 2 y 13 ms, sin contar el arranque en frío de la Lambda.
+- Publica su URL en SSM (`/proptech-backend-api/QueryApiUrl`) para la web.
+
+### 4.4 Portales (`src/common/portales/`)
 
 Cada portal es un adaptador con la misma interfaz. Agregar un portal no obliga a tocar las Lambdas.
 
@@ -111,7 +127,7 @@ Ciencuadras y Metrocuadrado solo paginan a través de APIs que exigen credencial
 
 Los topes están en `custom.scraping` del `serverless.yml`: `maxPages` y `maxBusquedas`. Para pruebas son 2 y 10; para uso normal, 20 y 400.
 
-### 4.4 Limpieza (`src/common/limpieza.py`)
+### 4.5 Limpieza (`src/common/limpieza.py`)
 
 La misma para los 3 portales. Cada adaptador solo renombra campos (`mapear_a_esquema_comun`).
 
@@ -132,7 +148,7 @@ La misma para los 3 portales. Cada adaptador solo renombra campos (`mapear_a_esq
 
 **Se normalizan** la ciudad (con tilde), el barrio (sin tildes, en formato título) y la dirección (`Cra 43A No. 1-50` → `carrera 43a # 1-50`). Además se calcula **`precio_m2 = precio / área`**. En venta es el precio total; en arriendo, el canon mensual.
 
-### 4.5 Deduplicación (`src/dedupe_and_persist/persistencia.py`)
+### 4.6 Deduplicación (`src/dedupe_and_persist/persistencia.py`)
 
 | Caso | Solución |
 |---|---|
@@ -247,7 +263,7 @@ Los 3 portales responden desde las IPs de AWS: ninguno nos bloqueó.
 | Stacks storage, queue y rds | ✅ Desplegados |
 | Capas y pipeline (4 Lambdas) | ✅ Desplegados y corriendo a diario |
 | Migraciones (esquema, índices y vistas) | ✅ Aplicadas en RDS |
-| QueryAPI (`/zonas/precio-m2`, `/zonas/{barrio}/evolucion`, `/comparar`, `/anuncios`) | ⏳ Pendiente |
+| QueryAPI (`/zonas/precio-m2`, `/zonas/{barrio}/evolucion`, `/comparar`, `/anuncios`) | 🛠️ Construido y probado contra Postgres 18 local, falta desplegar |
 | Web (EC2 + nginx, tarjetas agrupadas por edificio) | ⏳ Pendiente |
 | Stack alerts (correo de las DLQ y de ListingsFinder + Budget) | 🛠️ Construido, falta desplegar |
 | Lambda de perfilamiento de calidad (DQS) | ⏳ Pendiente |
