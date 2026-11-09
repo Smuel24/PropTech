@@ -74,11 +74,15 @@ Cada subproyecto (`backend`, `infrastructure`) tiene su propio devcontainer con 
 
 1. Abrir `infrastructure/` y `backend/` en sus devcontainers y llenar los `.envs/` (credenciales de AWS, `SERVERLESS_ACCESS_KEY`, `DEVELOPER`, VPC por defecto).
 2. Desplegar en este orden: `storage` → `queue` → `rds` → migraciones → `layers` → `pipeline`.
-3. Correr los tests en el contenedor de backend:
+3. Antes de subir cambios, en el contenedor de backend:
 
    ```
-   npm test
+   npm run format:check   # formato (prettier, yapf, isort)
+   npm run lint           # pylint
+   npm test               # pytest
    ```
+
+   La CI de GitHub Actions (`.github/workflows/ci.yml`) corre lo mismo en cada push a `main` y en cada pull request.
 
 El detalle de cada paso, con los comandos exactos, está en [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md).
 

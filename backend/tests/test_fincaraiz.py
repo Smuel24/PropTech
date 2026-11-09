@@ -15,7 +15,7 @@ def test_url_de_la_primera_pagina_no_lleva_sufijo():
         'https://www.fincaraiz.com.co/venta/apartamentos/medellin/antioquia')
 
 
-def test_url_de_las_demas_paginas_lleva_paginaN():
+def test_url_de_las_demas_paginas_lleva_pagina_n():
     assert fincaraiz.url_pagina(BUSQUEDA, 7).endswith('/antioquia/pagina7')
 
 
@@ -95,4 +95,4 @@ def test_mapea_al_esquema_comun(html_fincaraiz):
 def test_todos_los_anuncios_del_fixture_pasan_la_limpieza(html_fincaraiz):
     for anuncio in fincaraiz.extraer_anuncios(html_fincaraiz):
         _, motivos = limpiar(fincaraiz.mapear_a_esquema_comun(anuncio), 'venta')
-        assert motivos == []
+        assert not motivos

@@ -8,6 +8,7 @@
   "scripts": {
     "format": "prettier --write . && yapf -i -r src/ tests/ && python3 -m isort src/ tests/",
     "format:check": "prettier --check . && yapf --diff -r src/ tests/ && python3 -m isort --check-only src/ tests/",
+    "lint": "python3 -m pylint src && python3 -m pylint tests --disable=redefined-outer-name,unused-argument,too-many-arguments,too-many-positional-arguments,too-many-locals",
     "test": "python3 -m pytest",
     "test:vivo": "python3 -m pytest -m vivo -v"
   }

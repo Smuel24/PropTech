@@ -22,7 +22,10 @@ max-line-length = 80
 disable = [
     "C0111",  # missing-docstring
     "C0411",  # wrong-import-order
-    "W0703"   # broad-except
+    "W0703",  # broad-except
+    # Los adaptadores de portales implementan la misma interfaz a propósito
+    # (listar_busquedas, nombre_busqueda, url_pagina...): se parecen.
+    "R0801"   # duplicate-code
 ]
 enable = [
     "W0611"   # unused-import

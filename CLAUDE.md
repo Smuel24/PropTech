@@ -35,7 +35,7 @@ Lo que sí existe y se copia: devcontainers, `.envs/`, `architecture.js`, stacks
 - Igual que en el proyecto del profesor, cada subproyecto (`backend`, `infrastructure`, `frontend`) tiene su devcontainer, `docker-compose.yml`, `entrypoint.sh` y `.envs/` (`aws.env`, `sls.env`, `config.env`). Copiar esa configuración del repo de referencia.
 - Variables de entorno clave: `DEPLOY_APP=proptech`, `DEVELOPER` (usuario del correo sin dominio, evita colisiones de nombres en dev), `SERVERLESS_ACCESS_KEY` (licencia del CLI, sin `org:`/`app:` en los `serverless.yml`), credenciales AWS, `ALERTS_EMAIL`, `DEFAULT_VPC_ID`, `DEFAULT_VPC_SUBNET_IDS`.
 - Región: `us-east-1`. Runtime: `python3.13`. Arquitectura resuelta con `${file(../architecture.js):get}` como en la referencia.
-- Python formateado con `yapf` (+ `isort`), lint con `pylint` (configuración en `pyproject.toml`, copiar de la referencia). Tests con `pytest` + `moto` en `backend/tests/` (`npm test`; `pythonpath = ["."]` en `pyproject.toml`). Los handlers leen variables de entorno y crean clientes boto3 al importarse, por eso los tests los reimportan dentro de `mock_aws()` (`importar_handler` en `conftest.py`).
+- Python formateado con `yapf` (+ `isort`), lint con `pylint` (configuración en `pyproject.toml`, copiar de la referencia). Tests con `pytest` + `moto` en `backend/tests/` (`npm test`; `pythonpath = ["."]` en `pyproject.toml`). Antes de subir: `npm run format:check`, `npm run lint` (pylint estricto en `src/`; en `tests/` apaga las reglas que chocan con los fixtures de pytest) y `npm test`. La CI (`.github/workflows/ci.yml`, GitHub Actions) corre exactamente esos 3 comandos en cada push a `main` y en cada PR, más `format:check` de `infrastructure` y `frontend`; no usa credenciales de AWS. Los handlers leen variables de entorno y crean clientes boto3 al importarse, por eso los tests los reimportan dentro de `mock_aws()` (`importar_handler` en `conftest.py`).
 - Los `handler.py` y las migraciones no llevan docstring (convención de la referencia).
 - Commits con Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`, `refactor:`).
 
@@ -263,7 +263,7 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 8. Stack `alerts` 🛠️ (construido; falta desplegarlo y confirmar la suscripción de correo).
 9. Lambda de perfilamiento sobre datos reales; comparar el DQS real contra el sintético.
 10. Diagrama de arquitectura en `docs/` (con `diagrams`, como `docs/architecture.py` de la referencia) y READMEs por subproyecto con orden de despliegue y variables de entorno.
-11. CI en GitHub Actions (formato, lint y tests).
+11. CI en GitHub Actions (formato, lint y tests) ✅ (2026-11-08).
 
 ## Ajustes pendientes al documento del Sprint 1
 

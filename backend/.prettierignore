@@ -13,3 +13,10 @@ src
 
 # Lambda layer dependencies, installed by entrypoint.sh
 src/layers/*/python
+
+# Páginas reales congeladas de los portales: reformatearlas cambiaría los
+# datos con los que se prueban los adaptadores.
+tests/fixtures
+
+# Caché de pytest
+.pytest_cache

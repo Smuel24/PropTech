@@ -255,8 +255,10 @@ def _guardar_anuncio(cursor, registro, inmueble_id, tipo_id, ubicacion_id):
     return cursor.fetchone()[0]
 
 
-def _guardar_hecho(cursor, registro, anuncio_id, inmueble_id, tipo_id,
-                   ubicacion_id):
+# Recibe los 4 ids ya resueltos en persistir(); agruparlos en un objeto
+# solo para pasarlos no aclara nada.
+def _guardar_hecho(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        cursor, registro, anuncio_id, inmueble_id, tipo_id, ubicacion_id):
     # Grano: un snapshot por anuncio por día observado.
     cursor.execute(
         """

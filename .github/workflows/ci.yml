@@ -1,0 +1,80 @@
+# Integración continua: en cada push a main y en cada pull request, GitHub
+# corre en una máquina limpia las mismas revisiones que se corren a mano en
+# los contenedores. Si alguna falla, el commit queda marcado con ❌.
+# No toca AWS: no necesita credenciales.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# Solo leer el repo; la CI no escribe nada.
+permissions:
+  contents: read
+
+# Si llega un push nuevo a la misma rama, cancela la revisión vieja.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (formato, lint y tests)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      # Las mismas versiones que el devcontainer y las Lambdas.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      - name: Instalar prettier (npm)
+        run: npm ci
+
+      # Lo mismo que instala el Dockerfile (img-backend) más lo que traen las
+      # capas de Lambda (requests, psycopg2).
+      - name: Instalar herramientas y dependencias de Python
+        run: |
+          python -m pip install --upgrade pip
+          pip install boto3 pytest moto yapf isort pylint \
+            -r src/layers/scraping/requirements.txt \
+            -r src/layers/postgresql/requirements.txt
+
+      - name: Formato (prettier, yapf, isort)
+        run: npm run format:check
+
+      - name: Lint (pylint)
+        run: npm run lint
+
+      - name: Tests (pytest)
+        run: npm test
+
+  prettier:
+    name: Formato de ${{ matrix.subproyecto }}
+    runs-on: ubuntu-latest
+    # Un trabajo por subproyecto, en paralelo.
+    strategy:
+      matrix:
+        subproyecto: [infrastructure, frontend]
+    defaults:
+      run:
+        working-directory: ${{ matrix.subproyecto }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ${{ matrix.subproyecto }}/package-lock.json
+      - run: npm ci
+      - run: npm run format:check

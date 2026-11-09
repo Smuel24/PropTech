@@ -33,7 +33,7 @@ def _con(**cambios):
 
 def test_anuncio_valido():
     registro, motivos = limpiar(VALIDO, 'venta')
-    assert motivos == []
+    assert not motivos
     assert registro['listing_id'] == '123'
     assert registro['precio'] == 500_000_000
     assert registro['area_m2'] == 80.0
@@ -152,13 +152,13 @@ def test_rango_de_precio_m2_de_arriendo_es_mensual():
                    precio_arriendo=3_000_000,
                    precio_venta=None)
     _, motivos = limpiar(anuncio, 'arriendo')
-    assert motivos == []  # 37.500 COP/m² al mes
+    assert not motivos  # 37.500 COP/m² al mes
 
 
 def test_datos_sospechosos_se_vacian_sin_rechazar():
     registro, motivos = limpiar(
         _con(estrato=9, habitaciones=-1, latitud='0', longitud='0'), 'venta')
-    assert motivos == []
+    assert not motivos
     assert registro['estrato'] is None
     assert registro['habitaciones'] is None
     assert registro['latitud'] is None and registro['longitud'] is None

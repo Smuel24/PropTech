@@ -8,12 +8,12 @@ from moto import mock_aws
 # psycopg2 llega por la capa Postgresql (instalada en el devcontainer).
 pytest.importorskip('psycopg2')
 
-from src.dedupe_and_persist import (
-    persistencia,  # pylint: disable=wrong-import-position
-)
-from tests.conftest import (
-    importar_handler,  # pylint: disable=wrong-import-position
-)
+# Estos imports van después de importorskip: sin psycopg2 fallarían.
+# pylint: disable=wrong-import-position
+from src.dedupe_and_persist import persistencia
+from tests.conftest import importar_handler
+
+# pylint: enable=wrong-import-position
 
 
 def test_fecha_id_es_yyyymmdd():
@@ -86,8 +86,7 @@ def batch(monkeypatch):
             handler, 'persistir',
             lambda c, r: guardados.append(r['listing_id']) or (1, 2))
         refrescos = []
-        monkeypatch.setattr(handler, 'refrescar_vistas',
-                            lambda c: refrescos.append(c))
+        monkeypatch.setattr(handler, 'refrescar_vistas', refrescos.append)
         yield handler, s3, guardados, refrescos
 
 

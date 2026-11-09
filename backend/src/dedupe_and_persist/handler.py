@@ -23,7 +23,7 @@ RDS_CREDENTIALS_SECRET_NAME = os.environ['RDS_CREDENTIALS_SECRET_NAME']
 CLEAN_PREFIX = 'clean/'
 
 
-def handler(event, context):
+def handler(event, context):  # pylint: disable=unused-argument
     # Batch diario: EventBridge lo dispara cuando ya terminó el scraping de
     # los 3 portales. A mano se puede recargar un día con {"fecha": "..."}.
     fecha = (event or {}).get('fecha') or ahora_colombia().strftime('%Y-%m-%d')

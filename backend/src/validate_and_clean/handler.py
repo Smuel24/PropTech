@@ -18,7 +18,7 @@ CLEAN_PREFIX = 'clean/'
 REJECTED_PREFIX = 'rejected/'
 
 
-def handler(event, context):
+def handler(event, context):  # pylint: disable=unused-argument
     # Evento S3 ObjectCreated: un objeto = una página con varios anuncios.
     for record in event['Records']:
         bucket_name = record['s3']['bucket']['name']

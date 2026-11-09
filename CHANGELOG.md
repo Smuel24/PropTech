@@ -8,6 +8,9 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
 
 ### Agregado
 
+- CI en GitHub Actions (`.github/workflows/ci.yml`): en cada push a `main` y en cada pull request corre el formato (prettier, yapf, isort), pylint y los tests de `backend`, y el formato de `infrastructure` y `frontend`
+- Comando `npm run lint` en `backend`
+- `package-lock.json` de `frontend`
 - Subproyecto `frontend`:
   - Devcontainer y contenedor `PropTechFrontend` (imagen `img-frontend`)
   - Stack `web`: EC2 `t4g.micro` con Amazon Linux 2023 y nginx instalado por UserData, IP elástica, security group solo con el puerto 80 (sin SSH, con Session Manager), bucket privado con la web y parámetros SSM
@@ -19,6 +22,11 @@ El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/
   - Parámetro SSM `ListingsFinderLambdaName`, que lee el stack `alerts` (`pipeline`)
   - Título generado cuando el portal no lo trae (Ciencuadras): "Apartamento en venta en Laureles" (`limpieza.py`)
   - QueryAPI: API Gateway REST con `/zonas/precio-m2`, `/zonas/{barrio}/evolucion`, `/comparar` (métricas y evolución de 2 a 5 barrios) y `/anuncios` (100 por página), con el usuario de solo lectura, SQL con parámetros, `statement_timeout` y URL publicada en SSM (`api`)
+
+### Corregido
+
+- Avisos de pylint que hacían fallar el lint: línea de más de 80 caracteres, comparaciones `== []`, una `lambda` innecesaria y un nombre de test con mayúscula. En los handlers, `context` sin usar lleva `# pylint: disable=unused-argument`, como en la referencia
+- prettier ya no revisa `tests/fixtures/` (páginas reales congeladas de los portales)
 
 ## [0.3.0] - 26/10/2026
 

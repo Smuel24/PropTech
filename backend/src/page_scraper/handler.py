@@ -20,7 +20,7 @@ RAW_PREFIX = 'raw/'
 PAUSA_SEGUNDOS = 3
 
 
-def handler(event, context):
+def handler(event, context):  # pylint: disable=unused-argument
     # batchSize: 1 -> un mensaje (una página) por invocación. Si falla, SQS
     # lo reintenta y a los 3 intentos lo manda a la DLQ.
     for record in event['Records']:
@@ -48,10 +48,9 @@ def _guardar(portal, mensaje, url, anuncios):
     busqueda = mensaje['busqueda']
     # Llave determinística: reprocesar el mismo mensaje sobrescribe el mismo
     # objeto en vez de crear un duplicado (idempotencia).
-    key = (
-        f"{RAW_PREFIX}{mensaje['portal']}/{mensaje['fecha']}/"
-        f"{portal.nombre_busqueda(busqueda)}/pagina-{mensaje['pagina']:03d}.json"
-    )
+    key = (f"{RAW_PREFIX}{mensaje['portal']}/{mensaje['fecha']}/"
+           f"{portal.nombre_busqueda(busqueda)}/"
+           f"pagina-{mensaje['pagina']:03d}.json")
     cuerpo = {
         'portal': mensaje['portal'],
         'url': url,

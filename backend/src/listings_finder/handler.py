@@ -22,7 +22,7 @@ PAUSA_SEGUNDOS = 3
 SQS_BATCH_SIZE = 10
 
 
-def handler(event, context):
+def handler(event, context):  # pylint: disable=unused-argument
     nombre_portal = event['portal']
     portal = obtener_portal(nombre_portal)
     # La fecha se fija aquí y viaja en cada mensaje: todas las páginas de la
