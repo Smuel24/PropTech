@@ -18,7 +18,7 @@ La fuente de verdad es el código. Si este documento y el código no coinciden, 
 ## 1. Principios
 
 1. **Datos personales fuera desde el primer paso.** La PII del anunciante se borra en PageScraper, antes de escribir nada en S3. Ninguna capa guarda nombres, teléfonos ni correos (Ley 1581 de 2012).
-2. **Nada se pierde en silencio.** Un anuncio inválido va a `rejected/` con sus motivos. Una página o un batch que falla termina en una DLQ, y la DLQ dispara una alarma por correo (stack `alerts`, pendiente).
+2. **Nada se pierde en silencio.** Un anuncio inválido va a `rejected/` con sus motivos. Una página o un batch que falla termina en una DLQ, y la DLQ dispara una alarma por correo (stack `alerts`). ListingsFinder no tiene DLQ, así que su alarma mira la métrica `Errors`.
 3. **Todo se puede reprocesar.** Las llaves de S3 son determinísticas y la carga a RDS es un upsert, así que correr dos veces el mismo día no duplica nada.
 4. **Ante la duda, no fusionar.** La deduplicación solo une dos anuncios cuando es casi seguro que son el mismo inmueble. Un duplicado sobrante desvía un poco la estadística; una fusión equivocada esconde un apartamento.
 5. **Mínimo privilegio.** Cada Lambda tiene su propio rol y la API lee con un usuario de solo lectura.

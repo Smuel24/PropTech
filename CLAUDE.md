@@ -201,7 +201,7 @@ Un solo motor: RDS PostgreSQL. Se descartaron DynamoDB y MongoDB Atlas porque do
 - **storage** ✅: bucket `RawListingsBucket` con versionado (versiones viejas expiran a los 30 días), cifrado AES256 y bloqueo de acceso público. Prefijos: `raw/` (bronce), `clean/` (plata), `rejected/`, `profiling/`. Publica nombre y ARN en SSM.
 - **queue** ✅: `pages-to-scrape` (`VisibilityTimeout` 360, 6 veces el timeout de PageScraper) con su DLQ (retención 14 días, `maxReceiveCount: 3`), y las DLQ de destino `onFailure` `validate-and-clean-dlq` y `dedupe-and-persist-dlq`. Publica URL, ARN y nombre de cada cola y DLQ en SSM. (`listings-to-persist` se eliminó el 2026-10-25 al pasar a batch.)
 - **rds** ✅: copiado de la referencia casi igual: `db.t4g.micro`, 20 GB gp2, Single-AZ, `PubliclyAccessible: true` en la VPC por defecto, `BackupRetentionPeriod: 1`, `DeletionPolicy: Delete`, secreto maestro generado por CloudFormation en Secrets Manager. Cambios: base `proptech`, usuario `proptech_admin`, `StorageEncrypted: true` (sin costo) y un segundo secreto `ReadOnlyCredentials` (usuario `proptech_lectura`). Publica en SSM los ARN y nombres de ambos secretos y el endpoint.
-- **alerts**: tópico SNS con suscripción de correo, alarmas de CloudWatch sobre ambas DLQ, y AWS Budget mensual con el umbral en el gasto real estimado (~$20; el de $1 de la referencia se dispararía siempre por RDS). Se despliega al final.
+- **alerts** 🛠️ (construido 2026-11-08, falta desplegar): tópico SNS con suscripción de correo (hay que confirmarla desde el correo), alarmas de CloudWatch sobre las 3 DLQ y sobre la métrica `Errors` de ListingsFinder (no tiene DLQ; su nombre lo publica el stack `pipeline` en `/proptech-backend-pipeline/ListingsFinderLambdaName`), y AWS Budget mensual de $20 (`custom.budget.amountUsd`; el de $1 de la referencia se dispararía siempre por RDS) con aviso al 80 % y 100 % real y 100 % proyectado. `IncludeCredit: false`: con créditos el gasto neto se ve en ~$0 y nunca avisaría. Subir a ~30 con la web en EC2. Se despliega al final.
 
 ## Costos y trampas a evitar
 
@@ -238,7 +238,7 @@ Construido (2026-10-12), con tests (`npm test` en el contenedor de backend):
 - `backend/serverless/layers` (capas `Scraping`: `requests`; `Postgresql`: `psycopg2-binary`).
 - `backend/serverless/pipeline`: ListingsFinder + PageScraper + ValidateAndClean + DedupeAndPersist con FincaRaíz, Ciencuadras y Metrocuadrado. Los tests de DedupeAndPersist necesitan psycopg2 (corren en el devcontainer, se saltan sin él).
 - Tests en vivo contra los portales: `npm run test:vivo` (marca `vivo`, no corren con `npm test`).
-- Pipeline desplegado en AWS (2026-10-26). Sin confirmar: si FincaRaíz bloquea las IPs de AWS (antes solo probado desde una IP de casa), si ya llegaron datos a RDS y si el stack `alerts` está desplegado. Preguntar antes de afirmarlo.
+- Pipeline desplegado en AWS (2026-10-26). Sin confirmar: si FincaRaíz bloquea las IPs de AWS (antes solo probado desde una IP de casa), si ya llegaron datos a RDS y si el stack `alerts` (construido 2026-11-08) ya se desplegó. Preguntar antes de afirmarlo.
 
 Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Academy, ya vencidas) y `data/` (CSV del Sprint 1). Se pueden borrar.
 
@@ -256,7 +256,7 @@ Restos locales sin versionar: `.venv/`, `.env` (credenciales viejas de AWS Acade
 5. Stack `pipeline`: ListingsFinder + PageScraper con los 3 portales ✅. ValidateAndClean ✅. DedupeAndPersist ✅ (batch diario, SQL probado). Desplegado en AWS (2026-10-26).
 6. Tests con `pytest` + `moto` por Lambda (fixtures con payloads reales de cada portal).
 7. Stack `api` y la web.
-8. Stack `alerts`.
+8. Stack `alerts` 🛠️ (construido; falta desplegarlo y confirmar la suscripción de correo).
 9. Lambda de perfilamiento sobre datos reales; comparar el DQS real contra el sintético.
 10. Diagrama de arquitectura en `docs/` (con `diagrams`, como `docs/architecture.py` de la referencia) y READMEs por subproyecto con orden de despliegue y variables de entorno.
 11. CI en GitHub Actions (formato, lint y tests).

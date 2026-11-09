@@ -1,0 +1,10 @@
+Resources:
+  # Lo lee el stack alerts para la alarma de errores de ListingsFinder: sus
+  # fallos no llegan a ninguna DLQ (maximumRetryAttempts: 0, sin onFailure).
+  ListingsFinderLambdaName:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: !Sub /${AWS::StackName}/ListingsFinderLambdaName
+      Tier: Standard
+      Type: String
+      Value: ${self:custom.servicePrefix}-ListingsFinder

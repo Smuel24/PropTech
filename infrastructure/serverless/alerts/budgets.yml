@@ -1,0 +1,43 @@
+Resources:
+  CostBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: ${self:custom.servicePrefix}-cost-budget-${self:custom.stage}
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit:
+          Amount: ${self:custom.budget.amountUsd}
+          Unit: USD
+        # La cuenta paga con créditos: por defecto el Budget resta los
+        # créditos y el gasto se vería en ~$0, sin alertar nunca. Sin
+        # créditos mide lo que realmente se consume de ellos.
+        CostTypes:
+          IncludeCredit: false
+      NotificationsWithSubscribers:
+        # Aviso temprano: ya se gastó el 80 % del mes.
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 80
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: ${self:custom.alerts.email}
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: ${self:custom.alerts.email}
+        # AWS proyecta el cierre de mes con el ritmo actual de gasto.
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers:
+            - SubscriptionType: EMAIL
+              Address: ${self:custom.alerts.email}

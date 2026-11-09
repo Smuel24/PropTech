@@ -19,6 +19,7 @@ package:
 
 resources:
   - ${file(iam.yml)}
+  - ${file(parameters.yml)}
 
 functions: ${file(functions.yml)}
 

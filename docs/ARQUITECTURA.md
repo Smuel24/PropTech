@@ -67,7 +67,7 @@ Cada stack es un `serverless.yml` independiente. **Solo se comunican por paráme
 | **storage** | Bucket `proptech-listings-raw-<stage>-<developer>` con versionado (las versiones viejas expiran a los 30 días), cifrado AES256 y acceso público bloqueado | `RawListingsBucketName`, `RawListingsBucketArn` |
 | **queue** | `pages-to-scrape` (VisibilityTimeout 360 s) con su DLQ (`maxReceiveCount` 3, retención 14 días). Además, las DLQ de destino `onFailure`: `validate-and-clean-dlq` y `dedupe-and-persist-dlq` | URL, ARN y nombre de cada cola |
 | **rds** | PostgreSQL 18.3 en `db.t4g.micro`, 20 GB gp2 cifrados, Single-AZ, acceso público en la VPC por defecto y backups de 1 día. Dos secretos en Secrets Manager: `MasterCredentials` (`proptech_admin`) y `ReadOnlyCredentials` (`proptech_lectura`) | ARN y nombre de los dos secretos, y el endpoint |
-| **alerts** *(pendiente)* | SNS con suscripción por correo, alarmas de CloudWatch sobre las DLQ y un AWS Budget mensual | |
+| **alerts** | Tópico SNS con suscripción por correo; alarmas de CloudWatch sobre las 3 DLQ y sobre los errores de ListingsFinder (que no tiene DLQ); AWS Budget mensual de $20 que mide el gasto sin restar los créditos, con aviso al 80 % y al 100 % (real y proyectado) | |
 
 **¿Por qué RDS es público?** Las Lambdas están fuera de la VPC para no pagar un NAT Gateway. El acceso se protege con una contraseña generada de 32 caracteres que vive en Secrets Manager y con conexiones obligatoriamente cifradas (`sslmode=require`). Es el patrón de la referencia del curso. Lo dejamos documentado como deuda técnica.
 
@@ -249,7 +249,7 @@ Los 3 portales responden desde las IPs de AWS: ninguno nos bloqueó.
 | Migraciones (esquema, índices y vistas) | ✅ Aplicadas en RDS |
 | QueryAPI (`/zonas/precio-m2`, `/zonas/{barrio}/evolucion`, `/comparar`, `/anuncios`) | ⏳ Pendiente |
 | Web (EC2 + nginx, tarjetas agrupadas por edificio) | ⏳ Pendiente |
-| Stack alerts (correo de las DLQ + Budget) | ⏳ Pendiente |
+| Stack alerts (correo de las DLQ y de ListingsFinder + Budget) | 🛠️ Construido, falta desplegar |
 | Lambda de perfilamiento de calidad (DQS) | ⏳ Pendiente |
 | Catálogo oficial de barrios (polígonos) | ⏳ Pendiente |
 | CI en GitHub Actions | ⏳ Pendiente |

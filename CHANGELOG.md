@@ -4,6 +4,16 @@ Todos los cambios importantes del proyecto se registran en este archivo.
 
 El formato se basa en [Keep a Changelog](https://keepachangelog.com/es-ES/1.0.0/) y el proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
+## [Sin publicar]
+
+### Agregado
+
+- Subproyecto `infrastructure`:
+  - Stack `alerts`: tópico SNS con suscripción por correo (`ALERTS_EMAIL`), alarmas de CloudWatch sobre las DLQ `pages-to-scrape-dlq`, `validate-and-clean-dlq` y `dedupe-and-persist-dlq` y sobre la métrica `Errors` de ListingsFinder, y AWS Budget mensual de $20 que mide el gasto sin restar los créditos (`IncludeCredit: false`), con aviso al 80 % y al 100 % real y al 100 % proyectado
+- Subproyecto `backend`:
+  - Parámetro SSM `ListingsFinderLambdaName`, que lee el stack `alerts` (`pipeline`)
+  - Título generado cuando el portal no lo trae (Ciencuadras): "Apartamento en venta en Laureles" (`limpieza.py`)
+
 ## [0.3.0] - 26/10/2026
 
 Entrega del Sprint 2.

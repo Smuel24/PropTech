@@ -46,7 +46,7 @@ Están en `.gitignore` y **nunca se suben**. Hay tres carpetas `.envs/`:
 |---|---|
 | `.envs/aws.env` (raíz, lo usan los dos contenedores) | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION=us-east-1`, `AWS_DEFAULT_OUTPUT=json` |
 | `.envs/sls.env` (raíz) | `SERVERLESS_ACCESS_KEY` |
-| `infrastructure/.envs/config.env` | `DEVELOPER`, `DEFAULT_VPC_ID`, `DEFAULT_VPC_SUBNET_IDS` y, para el stack alerts (pendiente), `ALERTS_EMAIL` |
+| `infrastructure/.envs/config.env` | `DEVELOPER`, `DEFAULT_VPC_ID`, `DEFAULT_VPC_SUBNET_IDS` y `ALERTS_EMAIL` (el correo que recibe las alarmas y el aviso del Budget) |
 | `backend/.envs/config.env` | `DEVELOPER` |
 
 - **`DEVELOPER`** es tu correo sin el dominio (por ejemplo `samumoe2401`). Se agrega a los nombres de los recursos para que dos desarrolladores no choquen. **Máximo 10 caracteres**: va en el nombre del bucket de despliegue (`us-east-1.cfn.<servicio>.proptech.dev.<DEVELOPER>.deploys`) y AWS no acepta nombres de bucket de más de 63. Si tu correo es más largo, usa una versión corta (por ejemplo `davidfra`).
@@ -131,6 +131,35 @@ Volver a correrlo es seguro, porque solo aplica lo pendiente. Para revertir:
 ```bash
 ./database/rds/migrate.sh --downgrade        # revierte todo
 ./database/rds/migrate.sh --downgrade 0002   # deja la base en la 0002
+```
+
+### 4.4 Alertas, en el contenedor `PropTechInfrastructure` (al final)
+
+Va de último porque lee de SSM los nombres de las DLQ (stack `queue`) y de ListingsFinder (stack `pipeline`).
+
+```bash
+cd /app/infrastructure/serverless/alerts && serverless deploy
+```
+
+AWS envía a `ALERTS_EMAIL` un correo *"AWS Notification - Subscription Confirmation"*. **Hay que hacer clic en *Confirm subscription***: mientras tanto la suscripción queda en `PendingConfirmation` y no llega ninguna alarma. Revisar también el spam.
+
+Crea:
+
+| Alarma | Salta cuando |
+|---|---|
+| `pages-to-scrape-dlq-messages` | Una página falló 3 veces en PageScraper (bloqueo o cambio del sitio) |
+| `validate-and-clean-dlq-messages` | Un objeto de `raw/` no se pudo limpiar tras 2 reintentos |
+| `dedupe-and-persist-dlq-messages` | Falló la carga diaria a RDS |
+| `listings-finder-errors` | Falló alguna búsqueda de ListingsFinder (no tiene DLQ, solo la métrica `Errors`) |
+| Budget `cost-budget` | El gasto del mes pasa el 80 % o el 100 % de $20, o AWS proyecta que lo va a pasar |
+
+El Budget mide el gasto **sin restar los créditos** (`IncludeCredit: false`): con créditos, el gasto neto se vería en ~$0 y nunca avisaría. Cuando se despliegue la web en EC2, subir `custom.budget.amountUsd` a ~30.
+
+Para probar que el correo llega, forzar una alarma (vuelve sola a `OK` en el siguiente periodo de 5 minutos):
+
+```bash
+aws cloudwatch set-alarm-state --alarm-name proptech-alerts-dedupe-and-persist-dlq-messages-dev \
+  --state-value ALARM --state-reason "Prueba del correo de alertas"
 ```
 
 ---
@@ -227,6 +256,8 @@ Después de cambiarlos, redespliega el pipeline.
 Se borra en **orden inverso** con `serverless remove`:
 
 ```bash
+# PropTechInfrastructure
+cd /app/infrastructure/serverless/alerts && serverless remove
 # PropTechBackend
 cd /app/backend/serverless/pipeline && serverless remove
 cd /app/backend/serverless/layers   && serverless remove
