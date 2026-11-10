@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PropTech Valle de Aburrá</title>
+    <meta
+      name="description"
+      content="Precio por metro cuadrado de vivienda en venta y arriendo en el Valle de Aburrá, por barrio, con su evolución y anuncios de varios portales."
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header class="encabezado">
+      <div class="contenedor">
+        <h1><a href="index.html">PropTech</a> · Mercado</h1>
+        <p class="subtitulo">
+          Precio por m² de vivienda en el Valle de Aburrá, con anuncios de
+          FincaRaíz, Ciencuadras y Metrocuadrado.
+        </p>
+      </div>
+    </header>
+
+    <main class="contenedor">
+      <!-- Filtros compartidos: aplican a las 4 vistas. -->
+      <form id="filtros" class="filtros" aria-label="Filtros">
+        <label>
+          Ciudad
+          <select name="ciudad">
+            <option>Medellín</option>
+            <option>Envigado</option>
+            <option>Itagüí</option>
+            <option>Sabaneta</option>
+            <option>Bello</option>
+          </select>
+        </label>
+        <label>
+          Operación
+          <select name="operacion">
+            <option value="venta">Venta</option>
+            <option value="arriendo">Arriendo</option>
+          </select>
+        </label>
+        <label>
+          Tipo
+          <select name="tipo">
+            <option value="apartamento">Apartamento</option>
+            <option value="apartaestudio">Apartaestudio</option>
+            <option value="casa">Casa</option>
+            <option value="casa campestre">Casa campestre</option>
+            <option value="">Todos</option>
+          </select>
+        </label>
+      </form>
+
+      <nav class="pestanas" role="tablist" aria-label="Vistas">
+        <button
+          role="tab"
+          id="tab-precios"
+          aria-controls="vista-precios"
+          data-vista="precios"
+        >
+          Precios por barrio
+        </button>
+        <button
+          role="tab"
+          id="tab-evolucion"
+          aria-controls="vista-evolucion"
+          data-vista="evolucion"
+        >
+          Evolución
+        </button>
+        <button
+          role="tab"
+          id="tab-comparar"
+          aria-controls="vista-comparar"
+          data-vista="comparar"
+        >
+          Comparar barrios
+        </button>
+        <button
+          role="tab"
+          id="tab-anuncios"
+          aria-controls="vista-anuncios"
+          data-vista="anuncios"
+        >
+          Buscar anuncios
+        </button>
+      </nav>
+
+      <p id="aviso" class="aviso" role="alert" hidden></p>
+
+      <!-- 1. Precio por m² de cada barrio -->
+      <section
+        id="vista-precios"
+        class="vista"
+        role="tabpanel"
+        aria-labelledby="tab-precios"
+        hidden
+      >
+        <h2>Precio por m² por barrio</h2>
+        <p class="ayuda">
+          Mediana de la oferta vigente (anuncios vistos en los últimos 30 días).
+          Cada inmueble cuenta una vez aunque esté en varios portales. Toque un
+          barrio para ver su evolución.
+        </p>
+        <div class="tabla-desplazable">
+          <table class="tabla" id="tabla-precios">
+            <thead>
+              <tr>
+                <th scope="col">
+                  <button type="button" data-orden="barrio">Barrio</button>
+                </th>
+                <th scope="col" class="col-tipo">Tipo</th>
+                <th scope="col" class="num">
+                  <button type="button" data-orden="inmuebles">
+                    Inmuebles
+                  </button>
+                </th>
+                <th scope="col" class="col-barra">
+                  <button type="button" data-orden="precio_m2_mediana">
+                    Mediana por m²
+                  </button>
+                </th>
+                <th scope="col" class="num">Rango típico (p25–p75)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 2. Evolución mensual de un barrio -->
+      <section
+        id="vista-evolucion"
+        class="vista"
+        role="tabpanel"
+        aria-labelledby="tab-evolucion"
+        hidden
+      >
+        <h2>Evolución del precio por m²</h2>
+        <div class="filtros-vista">
+          <label>
+            Barrio
+            <select id="barrio-evolucion"></select>
+          </label>
+        </div>
+        <div id="grafica-evolucion" class="grafica"></div>
+        <div class="tabla-desplazable">
+          <table class="tabla" id="tabla-evolucion">
+            <thead>
+              <tr>
+                <th scope="col">Mes</th>
+                <th scope="col" class="col-tipo">Tipo</th>
+                <th scope="col" class="num">Inmuebles</th>
+                <th scope="col" class="num">Mediana por m²</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 3. Varios barrios lado a lado -->
+      <section
+        id="vista-comparar"
+        class="vista"
+        role="tabpanel"
+        aria-labelledby="tab-comparar"
+        hidden
+      >
+        <h2>Comparar barrios</h2>
+        <div class="filtros-vista">
+          <label>
+            Agregar barrio (2 a 5)
+            <select id="barrio-comparar"></select>
+          </label>
+          <button type="button" id="agregar-barrio" class="boton">
+            Agregar
+          </button>
+        </div>
+        <ul
+          id="barrios-elegidos"
+          class="chips"
+          aria-label="Barrios elegidos"
+        ></ul>
+        <div class="tabla-desplazable">
+          <table class="tabla" id="tabla-comparar">
+            <thead>
+              <tr>
+                <th scope="col">Barrio</th>
+                <th scope="col" class="col-tipo">Tipo</th>
+                <th scope="col" class="num">Inmuebles</th>
+                <th scope="col" class="num">Mediana por m²</th>
+                <th scope="col" class="num">Rango típico (p25–p75)</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <h3>Evolución de la mediana por m²</h3>
+        <div id="grafica-comparar" class="grafica"></div>
+      </section>
+
+      <!-- 4. Buscador -->
+      <section
+        id="vista-anuncios"
+        class="vista"
+        role="tabpanel"
+        aria-labelledby="tab-anuncios"
+        hidden
+      >
+        <h2>Buscar anuncios</h2>
+        <form id="filtros-anuncios" class="filtros-vista">
+          <label>
+            Barrio
+            <select name="barrio" id="barrio-anuncios"></select>
+          </label>
+          <label>
+            Precio mínimo
+            <input
+              name="precio_min"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              step="1000000"
+              placeholder="Sin mínimo"
+            />
+          </label>
+          <label>
+            Precio máximo
+            <input
+              name="precio_max"
+              type="number"
+              inputmode="numeric"
+              min="0"
+              step="1000000"
+              placeholder="Sin máximo"
+            />
+          </label>
+          <button type="submit" class="boton">Buscar</button>
+        </form>
+        <p class="ayuda">
+          Los anuncios del mismo edificio aparecen juntos para que pueda
+          compararlos. Si el mismo inmueble está en varios portales, se muestra
+          una sola vez con un enlace a cada uno.
+        </p>
+        <p id="resumen-anuncios" class="resumen" aria-live="polite"></p>
+        <div id="lista-anuncios" class="lista-anuncios"></div>
+        <nav class="paginacion" aria-label="Páginas">
+          <button type="button" id="pagina-anterior" class="boton">
+            Anterior
+          </button>
+          <span id="pagina-actual"></span>
+          <button type="button" id="pagina-siguiente" class="boton">
+            Siguiente
+          </button>
+        </nav>
+      </section>
+    </main>
+
+    <footer class="pie contenedor">
+      <p>
+        Proyecto académico SI4002, Universidad EAFIT. Los datos se recogen una
+        vez al día de anuncios públicos, sin datos personales de los
+        anunciantes. Las cifras son de la oferta publicada, no de ventas
+        cerradas.
+      </p>
+    </footer>
+
+    <div id="tooltip" class="tooltip" hidden></div>
+
+    <script src="config.js"></script>
+    <script src="api.js"></script>
+    <script src="graficas.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
