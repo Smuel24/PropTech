@@ -58,5 +58,6 @@
         tipo,
       }),
     anuncios: (filtros) => pedir('/anuncios', filtros),
+    historial: (id) => pedir(`/anuncios/${encodeURIComponent(id)}/historial`),
   }
 })()

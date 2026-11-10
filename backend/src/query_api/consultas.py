@@ -192,6 +192,30 @@ def _del_barrio(filas, nombre):
             if fila['barrio'] == nombre]
 
 
+def historial(cursor, params):
+    # Precio diario del inmueble en cada portal donde está publicado: el
+    # hecho guarda una foto por anuncio y día.
+    anuncio_id = entero(params.get('id'), 'id', minimo=1)
+    if anuncio_id is None:
+        raise ParametroInvalido('id es obligatorio')
+    puntos = _filas(
+        cursor, """
+        SELECT d.fecha, a.portal, h.precio, h.precio_m2
+        FROM anuncios_raw a
+        JOIN hecho_publicaciones h ON h.anuncio_id = a.id
+        JOIN dim_tiempo d ON d.id = h.fecha_id
+        WHERE a.inmueble_id = (SELECT inmueble_id FROM anuncios_raw
+                               WHERE id = %(id)s)
+        ORDER BY d.fecha, a.portal
+    """, {
+            'id': anuncio_id
+        })
+    return {
+        'anuncio_id': anuncio_id,
+        'puntos': puntos
+    }
+
+
 # FROM y WHERE del buscador, compartidos por la página y por el conteo. Es
 # texto fijo del código (nada del usuario): los valores van en `filtros`.
 _ANUNCIOS_FILTRADOS = """

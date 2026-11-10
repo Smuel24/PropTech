@@ -27,6 +27,10 @@ RUTAS = {
         lambda cursor, params, _: consultas.comparar(cursor, params),
     '/anuncios':
         lambda cursor, params, _: consultas.anuncios(cursor, params),
+    '/anuncios/{id}/historial':
+        lambda cursor, _, ruta: consultas.historial(cursor, {
+            'id': ruta.get('id')
+        }),
 }
 
 # Con integración lambda-proxy, `cors: true` solo responde el preflight

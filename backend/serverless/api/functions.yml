@@ -34,3 +34,7 @@ QueryAPI:
         path: anuncios
         method: get
         cors: true
+    - http:
+        path: anuncios/{id}/historial
+        method: get
+        cors: true
