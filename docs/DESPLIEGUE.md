@@ -175,7 +175,7 @@ Para entrar a la consola del servidor no hay SSH (el puerto 22 está cerrado): *
 Va de último porque lee de SSM los nombres de las DLQ (stack `queue`) y de ListingsFinder (stack `pipeline`), y porque sus alarmas de **datos frescos** (`<portal>-sin-anuncios`) esperan la métrica que publica ProfileData (stack `profiling`) cada día a las 7 a. m.: si un portal trae 0 anuncios limpios, o si ProfileData no corre, llega un correo. El día en que se despliegan pueden sonar una vez, hasta que ProfileData corra por primera vez; para no esperar, se puede correr a mano:
 
 ```bash
-aws lambda invoke --function-name proptech-backend-profiling-ProfileData /dev/stdout
+aws lambda invoke --function-name proptech-backend-profile-ProfileData /dev/stdout
 aws s3 cp s3://$(aws ssm get-parameter --name /proptech-storage/RawListingsBucketName --query Parameter.Value --output text)/profiling/$(TZ=America/Bogota date +%F).json -   # el informe del día
 ```
 

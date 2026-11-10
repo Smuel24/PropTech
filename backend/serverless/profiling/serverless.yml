@@ -1,4 +1,4 @@
-service: backend-profiling
+service: backend-profile
 frameworkVersion: '^4.6.2'
 configValidationMode: error
 
