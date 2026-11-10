@@ -2,7 +2,7 @@
 # corre en una máquina limpia las mismas revisiones que se corren a mano en
 # los contenedores. Si alguna falla, el commit queda marcado con ❌.
 # No toca AWS: no necesita credenciales.
-name: CI
+name: CI/CD
 
 on:
   push:
@@ -78,3 +78,26 @@ jobs:
           cache-dependency-path: ${{ matrix.subproyecto }}/package-lock.json
       - run: npm ci
       - run: npm run format:check
+
+  # CD: si todo lo anterior pasa en un push a main, publica la web.
+  desplegar-web:
+    name: Desplegar la web
+    needs: [backend, prettier]
+    # Se salta (sin error) hasta que exista la variable AWS_ROLE_ARN en
+    # GitHub (Settings > Secrets and variables > Actions > Variables).
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # pedir el token OIDC para entrar a AWS sin llaves
+    steps:
+      - uses: actions/checkout@v4
+      - name: Credenciales temporales de AWS (rol OIDC del stack cicd)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Publicar la web en el servidor EC2
+        run: bash frontend/publish.sh
+        env:
+          DEPLOY_APP: proptech
