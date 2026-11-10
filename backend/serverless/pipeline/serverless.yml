@@ -73,10 +73,10 @@ custom:
       arn: ${ssm:/${env:DEPLOY_APP}-queue/DedupeAndPersistDLQArn}
   scraping:
     # Tope de páginas por búsqueda; solo aplica a portales paginados
-    # (FincaRaíz, 21 anuncios c/u). En 2 para la primera prueba desde AWS.
-    # Luego 20 (~8.400 anuncios al día con 20 búsquedas).
-    maxPages: 2
+    # (FincaRaíz, 21 anuncios c/u): ~8.400 anuncios al día con 20 búsquedas.
+    # (En 2 durante la primera prueba desde AWS.)
+    maxPages: 20
     # Tope de búsquedas por corrida y portal; si hay más, rota cada día.
-    # FincaRaíz y Metrocuadrado tienen 20; Ciencuadras ~3.500 barrios. En 10
-    # para la prueba; luego 400 (Ciencuadras completa la vuelta en ~9 días).
-    maxBusquedas: 10
+    # FincaRaíz y Metrocuadrado tienen 20 (todas cada día); Ciencuadras ~3.500
+    # barrios: completa la vuelta en ~9 días. (En 10 durante la prueba.)
+    maxBusquedas: 400
